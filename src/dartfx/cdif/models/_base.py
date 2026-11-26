@@ -175,28 +175,9 @@ def _select_model_for_dict(
     return best_model
 
 
-class _CdifUriGenerator:
-    """URI generator for CDIF models that preserves blank nodes instead of minting random UUIDs.
-
-    * Explicit ``_:...`` identifiers become deterministic :class:`rdflib.BNode` instances.
-    * Missing identifiers (``id is None``) become anonymous :class:`rdflib.BNode` instances.
-    * All other identifiers delegate to :class:`DefaultUriGenerator` with ``auto_uuid=False``.
-    """
-
-    def __init__(self) -> None:
-        self._fallback = DefaultUriGenerator(auto_uuid=False)
-
-    def __call__(
-        self,
-        model: RdfBaseModel,
-        *,
-        base_uri: str | None = None,
-    ) -> URIRef | BNode:
-        if model.rdf_id_field:
-            value = getattr(model, model.rdf_id_field, None)
-            if isinstance(value, str) and value.startswith("_:"):
-                return BNode(value[2:]) if len(value) > 2 else BNode()
-        return self._fallback(model, base_uri=base_uri)
+def _default_cdif_uri_generator() -> DefaultUriGenerator:
+    """Return a URI generator that preserves blank nodes (``auto_uuid=False``)."""
+    return DefaultUriGenerator(auto_uuid=False)
 
 
 _ACTIVE_JSONLD_CONTEXT: contextvars.ContextVar[tuple[dict[str, str], str | None, frozenset[str]]] = (
@@ -296,22 +277,6 @@ def _is_language_tagged_value(obj: Any) -> bool:
     )
 
 
-class _BNodeGraphView:
-    """Read-only proxy mapping a sentinel ``URIRef`` back to a ``BNode`` in an ``rdflib.Graph``."""
-
-    def __init__(self, graph: Graph, bnode: BNode, sentinel: URIRef) -> None:
-        self._graph = graph
-        self._bnode = bnode
-        self._sentinel = sentinel
-
-    def objects(self, subject: Any = None, predicate: Any = None, unique: bool = False) -> Any:
-        actual_subject = self._bnode if subject == self._sentinel else subject
-        return self._graph.objects(actual_subject, predicate, unique=unique)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._graph, name)
-
-
 def _compact_curie(uri: str | URIRef) -> str:
     """Shorten a URI into a CDIF CURIE when a known prefix matches."""
     uri_str = str(uri)
@@ -359,7 +324,7 @@ class CdifBaseModel(RdfBaseModel):
     cdif_any_of_required: ClassVar[tuple[tuple[str, ...], ...]] = ()
     cdif_forbid_extra: ClassVar[bool] = False
 
-    rdf_uri_generator: RdfUriGenerator = Field(default_factory=_CdifUriGenerator, exclude=True)
+    rdf_uri_generator: RdfUriGenerator = Field(default_factory=_default_cdif_uri_generator, exclude=True)
 
     id: str | None = Field(default=None, alias="@id", description="JSON-LD / RDF subject URI identifier.")
     rdf_types_jsonld: str | list[str] | None = Field(
@@ -688,24 +653,6 @@ class CdifBaseModel(RdfBaseModel):
         if isinstance(value, float):
             return Literal(value, datatype=XSD.double)
         return Literal(value)
-
-    @classmethod
-    def from_rdf_graph(
-        cls,
-        graph: Graph,
-        subject: URIRef | BNode | str,
-        *,
-        base_uri: str | None = None,
-    ) -> Self:
-        """Deserialize a model instance from an RDF graph, preserving blank-node subjects."""
-        if isinstance(subject, BNode):
-            sentinel = URIRef(f"urn:x-bnode:{subject}")
-            view = _BNodeGraphView(graph, subject, sentinel)
-            instance = super().from_rdf_graph(cast(Graph, view), sentinel, base_uri=base_uri)
-            if instance.id == str(sentinel):
-                instance.id = None
-            return instance
-        return super().from_rdf_graph(graph, subject, base_uri=base_uri)
 
     @classmethod
     def default_jsonld_context(cls) -> dict[str, str]:
