@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from rdflib import RDF, BNode, Graph
+from rdflib import DCTERMS, RDF, BNode, Graph, Literal, URIRef
+from rdflib.collection import Collection
 
 from dartfx.cdif import (
     CdifActivityType,
@@ -348,3 +349,77 @@ def test_union_discrimination_specific_component_and_explicit_bnode() -> None:
     dd = DataDownload.from_jsonld({"@id": "_:dist1", "@type": ["schema:DataDownload"]})
     g = dd.to_rdf_graph()
     assert (BNode("dist1"), RDF.type, SCHEMA.DataDownload) in g
+
+
+def test_extra_properties_and_id_references_serialized_to_rdf() -> None:
+    """Regression test for issue #2: model_extra properties and @id dicts serialize properly to RDF."""
+    ctx = {
+        "schema": "http://schema.org/",
+        "dcterms": "http://purl.org/dc/terms/",
+        "prov": "http://www.w3.org/ns/prov#",
+        "ex": "https://example.org/ns/",
+    }
+    base = {
+        "@context": ctx,
+        "@id": "https://example.org/ds/1",
+        "@type": ["schema:Dataset", "ex:CustomDataset"],
+        "schema:name": "x",
+    }
+    m = CdifCoreDataset.from_jsonld(
+        {
+            **base,
+            "schema:alternateName": "ex",
+            "ex:customNote": {"@value": "bonjour", "@language": "fr"},
+            "schema:creator": {
+                "@list": [
+                    {"@type": "schema:Person", "schema:name": "First"},
+                    {"@type": "schema:Organization", "schema:name": "Second Org"},
+                ]
+            },
+            "schema:subjectOf": {
+                "@id": "https://example.org/rec/1",
+                "@type": ["schema:Dataset"],
+                "schema:name": "Record for x",
+                "schema:dateModified": "2026-01-01",
+                "dcterms:conformsTo": [{"@id": "https://w3id.org/cdif/core/1.1"}],
+            },
+        }
+    )
+
+    ttl = m.to_rdf("turtle")
+    assert "'@id'" not in ttl
+
+    g = Graph()
+    g.parse(data=ttl, format="turtle")
+
+    ds_uri = URIRef("https://example.org/ds/1")
+    rec_uri = URIRef("https://example.org/rec/1")
+    assert (ds_uri, RDF.type, SCHEMA.Dataset) in g
+    assert (ds_uri, RDF.type, URIRef("https://example.org/ns/CustomDataset")) in g
+    assert (ds_uri, SCHEMA.alternateName, Literal("ex")) in g
+    assert (ds_uri, URIRef("https://example.org/ns/customNote"), Literal("bonjour", lang="fr")) in g
+    assert (rec_uri, SCHEMA.name, Literal("Record for x")) in g
+    assert (rec_uri, SCHEMA.dateModified, Literal("2026-01-01")) in g
+    assert (rec_uri, DCTERMS.conformsTo, URIRef("https://w3id.org/cdif/core/1.1")) in g
+
+    # @list on schema:creator serializes as an RDF Collection preserving order and types
+    creator_heads = list(g.objects(ds_uri, SCHEMA.creator))
+    assert len(creator_heads) == 1
+    members = list(Collection(g, creator_heads[0]))
+    assert len(members) == 2
+    assert (members[0], RDF.type, SCHEMA.Person) in g
+    assert (members[1], RDF.type, SCHEMA.Organization) in g
+
+
+def test_unresolvable_extra_property_warns_during_rdf_serialization() -> None:
+    """Extra properties whose keys cannot be resolved to a URI emit a UserWarning."""
+    m = CdifCoreDataset.from_jsonld(
+        {
+            "@id": "https://example.org/ds/warn",
+            "@type": ["schema:Dataset"],
+            "schema:name": "Warn Test",
+            "unmapped_local_key": "value",
+        }
+    )
+    with pytest.warns(UserWarning, match="unmapped_local_key"):
+        m.to_rdf("turtle")

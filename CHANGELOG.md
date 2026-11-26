@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Fixed RDF serialization of undeclared JSON-LD properties (`model_extra`), additional `@type` values, and JSON-LD dict structures (`{"@id": ...}`, `{"@value": ...}`, `{"@list": [...]}`, `{"@set": [...]}`, nested nodes) in `CdifBaseModel` with `@context` propagation and a `UserWarning` for unresolvable extra keys (#2).
 - Fixed typed union deserialization in `CdifBaseModel` (`_resolve_typed_union_fields`) so JSON-LD nodes with `@type` (e.g., `schema:Organization` in `Person | Organization`, `schema:WebAPI` in `DataDownload | WebAPI`, `skos:Concept` in `DefinedTerm | Concept`, and `@id`-only `ObjectReference`s) instantiate the matching model class and emit the correct `rdf:type` in RDF (#1).
 - Preserved blank nodes during RDF serialization and deserialization (`_CdifUriGenerator` and `CdifBaseModel.from_rdf_graph`) so nodes without `@id` serialize deterministically as `BNode`s instead of random `urn:uuid:` IRIs and round-trip cleanly (#1).
 

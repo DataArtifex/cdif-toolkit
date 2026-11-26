@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import json
 import types
+import warnings
 from collections.abc import Sequence
 from typing import Annotated, Any, ClassVar, Self, TypeAliasType, Union, cast, get_args, get_origin
 
 from pydantic import ConfigDict, Field, model_validator
-from rdflib import DCAT, RDF, BNode, Graph, URIRef
+from rdflib import DCAT, RDF, XSD, BNode, Graph, Literal, URIRef
+from rdflib.collection import Collection
+from rdflib.term import Node
 
 from dartfx.cdif.namespaces import CDI, CDIF_PREFIXES, SCHEMA, expand_curie
-from dartfx.rdf.pydantic import RdfBaseModel
+from dartfx.rdf.pydantic import RdfBaseModel, RdfProperty
 from dartfx.rdf.pydantic._base import DefaultUriGenerator, RdfUriGenerator
 
 _CATALOG_RECORD_TOKENS = frozenset({"dcat:CatalogRecord", str(DCAT.CatalogRecord)})
@@ -195,6 +199,88 @@ class _CdifUriGenerator:
         return self._fallback(model, base_uri=base_uri)
 
 
+_ACTIVE_JSONLD_CONTEXT: contextvars.ContextVar[tuple[dict[str, str], str | None]] = contextvars.ContextVar(
+    "_ACTIVE_JSONLD_CONTEXT",
+    default=({k: str(v) for k, v in CDIF_PREFIXES.items()}, None),
+)
+
+
+def _extract_context_mappings(ctx: Any) -> tuple[dict[str, str], str | None]:
+    """Extract prefix/term mappings and optional ``@vocab`` from a JSON-LD ``@context``."""
+    mappings: dict[str, str] = {}
+    vocab: str | None = None
+
+    def _walk(node: Any) -> None:
+        nonlocal vocab
+        if isinstance(node, list):
+            for item in node:
+                _walk(item)
+            return
+        if not isinstance(node, dict):
+            return
+        for key, val in node.items():
+            if key == "@vocab" and isinstance(val, str):
+                vocab = val
+            elif key.startswith("@"):
+                continue
+            elif isinstance(val, str):
+                mappings[key] = val
+            elif isinstance(val, dict) and isinstance(val.get("@id"), str):
+                mappings[key] = val["@id"]
+
+    _walk(ctx)
+    return mappings, vocab
+
+
+def _resolve_jsonld_iri(
+    token: str,
+    mappings: dict[str, str],
+    vocab: str | None,
+    *,
+    _depth: int = 0,
+) -> URIRef | BNode | None:
+    """Resolve a JSON-LD CURIE, full IRI, blank-node ID, or context term into an rdflib node."""
+    if not token or _depth > 4 or any(ch.isspace() for ch in token):
+        return None
+    if token.startswith("_:"):
+        return BNode(token[2:]) if len(token) > 2 else BNode()
+    if token.startswith(("http://", "https://", "urn:", "mailto:", "doi:", "ftp://")):
+        return URIRef(token)
+    if token in mappings:
+        target = mappings[token]
+        if target != token:
+            return _resolve_jsonld_iri(target, mappings, vocab, _depth=_depth + 1)
+    if ":" in token:
+        prefix, local = token.split(":", 1)
+        if not local:
+            return None
+        base = mappings.get(prefix)
+        if base is not None and base.startswith(("http://", "https://", "urn:")):
+            return URIRef(base + local)
+        ns = CDIF_PREFIXES.get(prefix)
+        if ns is not None:
+            return ns[local]
+        return None
+    if vocab:
+        return URIRef(vocab + token)
+    return None
+
+
+def _is_language_tagged_value(obj: Any) -> bool:
+    """Return True if ``obj`` is a CDIF language-tagged value model (``@value`` / ``@language``)."""
+    if not isinstance(obj, CdifBaseModel) or obj.rdf_type is not None:
+        return False
+    fields = type(obj).model_fields
+    val_field = fields.get("value")
+    lang_field = fields.get("language")
+    return (
+        val_field is not None
+        and val_field.alias == "@value"
+        and lang_field is not None
+        and lang_field.alias == "@language"
+    )
+
+
 class _BNodeGraphView:
     """Read-only proxy mapping a sentinel ``URIRef`` back to a ``BNode`` in an ``rdflib.Graph``."""
 
@@ -312,11 +398,267 @@ class CdifBaseModel(RdfBaseModel):
 
     @model_validator(mode="after")
     def _enforce_forbid_extra(self) -> Self:
-        if type(self).cdif_forbid_extra and self.model_extra:
-            extra_keys = ", ".join(sorted(self.model_extra))
-            msg = f"Extra inputs are not permitted for {type(self).__name__}: {extra_keys}"
-            raise ValueError(msg)
+        if self.model_extra:
+            if type(self).cdif_forbid_extra:
+                extra_keys = ", ".join(sorted(self.model_extra))
+                msg = f"Extra inputs are not permitted for {type(self).__name__}: {extra_keys}"
+                raise ValueError(msg)
+            if (
+                type(self).rdf_type is not None
+                and set(self.model_extra.keys()) == {"@list"}
+                and self.id is None
+                and self.rdf_types_jsonld is None
+            ):
+                msg = f"JSON-LD @list container cannot be instantiated as {type(self).__name__}"
+                raise ValueError(msg)
         return self
+
+    def _serialise_into_graph(
+        self,
+        graph: Graph,
+        *,
+        base_uri: str | None = None,
+        rdf_uri_generator: RdfUriGenerator | None = None,
+    ) -> URIRef | BNode:
+        """Serialize declared fields, extra ``@type`` values, and ``model_extra`` properties into RDF."""
+        parent_mappings, parent_vocab = _ACTIVE_JSONLD_CONTEXT.get()
+        token: contextvars.Token[tuple[dict[str, str], str | None]] | None = None
+        if self.jsonld_context is not None:
+            local_mappings, local_vocab = _extract_context_mappings(self.jsonld_context)
+            merged_mappings = {**parent_mappings, **local_mappings}
+            merged_vocab = local_vocab if local_vocab is not None else parent_vocab
+            token = _ACTIVE_JSONLD_CONTEXT.set((merged_mappings, merged_vocab))
+            for prefix, ns_uri in local_mappings.items():
+                if (
+                    not prefix.startswith("@")
+                    and ns_uri.startswith(("http://", "https://"))
+                    and ns_uri.endswith(("/", "#"))
+                ):
+                    graph.bind(prefix, ns_uri)
+
+        try:
+            subject = super()._serialise_into_graph(
+                graph,
+                base_uri=base_uri,
+                rdf_uri_generator=rdf_uri_generator,
+            )
+
+            # Emit any additional @type assertions from rdf_types_jsonld
+            if self.rdf_types_jsonld is not None:
+                mappings, vocab = _ACTIVE_JSONLD_CONTEXT.get()
+                declared_norm, _ = _model_rdf_type_info(type(self))
+                raw_types = (
+                    self.rdf_types_jsonld if isinstance(self.rdf_types_jsonld, list) else [self.rdf_types_jsonld]
+                )
+                for raw_t in raw_types:
+                    if not isinstance(raw_t, str):
+                        continue
+                    resolved_t = _resolve_jsonld_iri(raw_t, mappings, vocab)
+                    if isinstance(resolved_t, URIRef) and _normalize_type_uri(str(resolved_t)) not in declared_norm:
+                        graph.add((subject, RDF.type, resolved_t))
+
+            # Emit undeclared JSON-LD properties preserved in model_extra
+            if self.model_extra:
+                for extra_key, extra_val in self.model_extra.items():
+                    if extra_key.startswith("@") or extra_val is None:
+                        continue
+                    self._add_extra_property_triples(
+                        graph,
+                        subject,
+                        extra_key,
+                        extra_val,
+                        base_uri=base_uri,
+                        rdf_uri_generator=rdf_uri_generator,
+                    )
+
+            return subject
+        finally:
+            if token is not None:
+                _ACTIVE_JSONLD_CONTEXT.reset(token)
+
+    def _value_to_node(
+        self,
+        value: Any,
+        expected_type: Any,
+        prop: RdfProperty,
+        graph: Graph,
+        base_uri: str | None,
+        *,
+        rdf_uri_generator: RdfUriGenerator | None = None,
+    ) -> URIRef | BNode | Literal:
+        if prop.serializer is None:
+            if isinstance(value, dict):
+                return self._jsonld_value_to_node(
+                    value,
+                    graph,
+                    base_uri=base_uri,
+                    rdf_uri_generator=rdf_uri_generator,
+                )
+            if _is_language_tagged_value(value):
+                val = getattr(value, "value", None)
+                lang = getattr(value, "language", None)
+                if val is not None:
+                    return Literal(val, lang=lang)
+        return super()._value_to_node(
+            value,
+            expected_type,
+            prop,
+            graph,
+            base_uri,
+            rdf_uri_generator=rdf_uri_generator,
+        )
+
+    def _add_extra_property_triples(
+        self,
+        graph: Graph,
+        subject: URIRef | BNode,
+        key: str,
+        value: Any,
+        *,
+        base_uri: str | None = None,
+        rdf_uri_generator: RdfUriGenerator | None = None,
+    ) -> None:
+        """Resolve an undeclared JSON-LD property key and emit its triples into ``graph``."""
+        mappings, vocab = _ACTIVE_JSONLD_CONTEXT.get()
+        pred = _resolve_jsonld_iri(key, mappings, vocab)
+        if not isinstance(pred, URIRef):
+            warnings.warn(
+                f"Cannot serialize extra property {key!r} on {type(self).__name__} to RDF: "
+                "unable to resolve predicate URI",
+                UserWarning,
+                stacklevel=3,
+            )
+            return
+
+        if isinstance(value, dict) and "@set" in value and isinstance(value["@set"], list):
+            items: list[Any] = value["@set"]
+        elif isinstance(value, list):
+            items = value
+        else:
+            items = [value]
+
+        for item in items:
+            if item is None:
+                continue
+            node = self._jsonld_value_to_node(
+                item,
+                graph,
+                base_uri=base_uri,
+                rdf_uri_generator=rdf_uri_generator,
+            )
+            graph.add((subject, pred, node))
+
+    def _jsonld_value_to_node(
+        self,
+        value: Any,
+        graph: Graph,
+        *,
+        base_uri: str | None = None,
+        rdf_uri_generator: RdfUriGenerator | None = None,
+    ) -> URIRef | BNode | Literal:
+        """Convert an arbitrary JSON-LD value (dict, model, or scalar) into an rdflib node."""
+        if _is_language_tagged_value(value):
+            val = getattr(value, "value", None)
+            lang = getattr(value, "language", None)
+            if val is not None:
+                return Literal(val, lang=lang)
+        if isinstance(value, RdfBaseModel):
+            return value._serialise_into_graph(
+                graph,
+                base_uri=base_uri,
+                rdf_uri_generator=rdf_uri_generator,
+            )
+        if isinstance(value, (URIRef, BNode, Literal)):
+            return value
+        if isinstance(value, dict):
+            mappings, vocab = _ACTIVE_JSONLD_CONTEXT.get()
+            local_token: contextvars.Token[tuple[dict[str, str], str | None]] | None = None
+            if "@context" in value:
+                local_map, local_vocab = _extract_context_mappings(value["@context"])
+                mappings = {**mappings, **local_map}
+                vocab = local_vocab if local_vocab is not None else vocab
+                local_token = _ACTIVE_JSONLD_CONTEXT.set((mappings, vocab))
+            try:
+                # 1. JSON-LD value object: {"@value": ..., "@language": ... / "@type": ...}
+                if "@value" in value:
+                    raw_val = value["@value"]
+                    lang = value.get("@language")
+                    if isinstance(lang, str) and lang:
+                        return Literal(raw_val, lang=lang)
+                    dt_raw = value.get("@type")
+                    if isinstance(dt_raw, str) and dt_raw:
+                        dt_uri = _resolve_jsonld_iri(dt_raw, mappings, vocab)
+                        if isinstance(dt_uri, URIRef):
+                            return Literal(raw_val, datatype=dt_uri)
+                    return Literal(raw_val)
+
+                # 2. JSON-LD @list container -> RDF Collection
+                if "@list" in value and isinstance(value["@list"], list):
+                    list_nodes: list[Node] = [
+                        self._jsonld_value_to_node(
+                            item,
+                            graph,
+                            base_uri=base_uri,
+                            rdf_uri_generator=rdf_uri_generator,
+                        )
+                        for item in value["@list"]
+                        if item is not None
+                    ]
+                    if not list_nodes:
+                        return RDF.nil
+                    head = BNode()
+                    Collection(graph, head, list_nodes)
+                    return head
+
+                # 3. Pure @id reference -> URIRef or BNode
+                if "@id" in value and set(value.keys()) <= {"@id", "@context"}:
+                    ref_id = value["@id"]
+                    if isinstance(ref_id, str) and ref_id:
+                        resolved = _resolve_jsonld_iri(ref_id, mappings, vocab)
+                        if resolved is not None:
+                            return resolved
+                        return URIRef(ref_id)
+
+                # 4. General nested JSON-LD node object
+                node_subj: URIRef | BNode
+                raw_id = value.get("@id")
+                if isinstance(raw_id, str) and raw_id:
+                    node_subj = _resolve_jsonld_iri(raw_id, mappings, vocab) or URIRef(raw_id)
+                else:
+                    node_subj = BNode()
+
+                raw_types = value.get("@type")
+                if raw_types is not None:
+                    type_list = raw_types if isinstance(raw_types, list) else [raw_types]
+                    for raw_t in type_list:
+                        if isinstance(raw_t, str):
+                            t_uri = _resolve_jsonld_iri(raw_t, mappings, vocab)
+                            if isinstance(t_uri, URIRef):
+                                graph.add((node_subj, RDF.type, t_uri))
+
+                for k, v in value.items():
+                    if k.startswith("@") or v is None:
+                        continue
+                    self._add_extra_property_triples(
+                        graph,
+                        node_subj,
+                        k,
+                        v,
+                        base_uri=base_uri,
+                        rdf_uri_generator=rdf_uri_generator,
+                    )
+                return node_subj
+            finally:
+                if local_token is not None:
+                    _ACTIVE_JSONLD_CONTEXT.reset(local_token)
+
+        if isinstance(value, bool):
+            return Literal(value, datatype=XSD.boolean)
+        if isinstance(value, int):
+            return Literal(value, datatype=XSD.integer)
+        if isinstance(value, float):
+            return Literal(value, datatype=XSD.double)
+        return Literal(value)
 
     @classmethod
     def from_rdf_graph(
