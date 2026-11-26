@@ -13,7 +13,7 @@ from typing import Annotated, Any, ClassVar, Self, TypeAliasType, Union, cast, g
 from pydantic import ConfigDict, Field, model_validator
 from rdflib import DCAT, RDF, XSD, BNode, Graph, Literal, URIRef
 from rdflib.collection import Collection
-from rdflib.term import Node
+from rdflib.term import Node, _is_valid_uri
 
 from dartfx.cdif.namespaces import CDI, CDIF_PREFIXES, SCHEMA, expand_curie
 from dartfx.rdf.pydantic import RdfBaseModel, RdfProperty
@@ -199,16 +199,19 @@ class _CdifUriGenerator:
         return self._fallback(model, base_uri=base_uri)
 
 
-_ACTIVE_JSONLD_CONTEXT: contextvars.ContextVar[tuple[dict[str, str], str | None]] = contextvars.ContextVar(
-    "_ACTIVE_JSONLD_CONTEXT",
-    default=({k: str(v) for k, v in CDIF_PREFIXES.items()}, None),
+_ACTIVE_JSONLD_CONTEXT: contextvars.ContextVar[tuple[dict[str, str], str | None, frozenset[str]]] = (
+    contextvars.ContextVar(
+        "_ACTIVE_JSONLD_CONTEXT",
+        default=({k: str(v) for k, v in CDIF_PREFIXES.items()}, None, frozenset()),
+    )
 )
 
 
-def _extract_context_mappings(ctx: Any) -> tuple[dict[str, str], str | None]:
-    """Extract prefix/term mappings and optional ``@vocab`` from a JSON-LD ``@context``."""
+def _extract_context_mappings(ctx: Any) -> tuple[dict[str, str], str | None, frozenset[str]]:
+    """Extract prefix/term mappings, optional ``@vocab``, and ``@type: @id`` predicate URIs."""
     mappings: dict[str, str] = {}
     vocab: str | None = None
+    raw_id_terms: list[str] = []
 
     def _walk(node: Any) -> None:
         nonlocal vocab
@@ -225,11 +228,20 @@ def _extract_context_mappings(ctx: Any) -> tuple[dict[str, str], str | None]:
                 continue
             elif isinstance(val, str):
                 mappings[key] = val
-            elif isinstance(val, dict) and isinstance(val.get("@id"), str):
-                mappings[key] = val["@id"]
+            elif isinstance(val, dict):
+                if isinstance(val.get("@id"), str):
+                    mappings[key] = val["@id"]
+                if val.get("@type") == "@id":
+                    raw_id_terms.append(val.get("@id") if isinstance(val.get("@id"), str) else key)
 
     _walk(ctx)
-    return mappings, vocab
+    merged_for_resolve = {**{k: str(v) for k, v in CDIF_PREFIXES.items()}, **mappings}
+    id_predicates: set[str] = set()
+    for term in raw_id_terms:
+        resolved = _resolve_jsonld_iri(term, merged_for_resolve, vocab)
+        if isinstance(resolved, URIRef):
+            id_predicates.add(str(resolved))
+    return mappings, vocab, frozenset(id_predicates)
 
 
 def _resolve_jsonld_iri(
@@ -245,7 +257,7 @@ def _resolve_jsonld_iri(
     if token.startswith("_:"):
         return BNode(token[2:]) if len(token) > 2 else BNode()
     if token.startswith(("http://", "https://", "urn:", "mailto:", "doi:", "ftp://")):
-        return URIRef(token)
+        return URIRef(token) if _is_valid_uri(token) else None
     if token in mappings:
         target = mappings[token]
         if target != token:
@@ -256,13 +268,16 @@ def _resolve_jsonld_iri(
             return None
         base = mappings.get(prefix)
         if base is not None and base.startswith(("http://", "https://", "urn:")):
-            return URIRef(base + local)
+            candidate = base + local
+            return URIRef(candidate) if _is_valid_uri(candidate) else None
         ns = CDIF_PREFIXES.get(prefix)
         if ns is not None:
-            return ns[local]
+            candidate = str(ns[local])
+            return URIRef(candidate) if _is_valid_uri(candidate) else None
         return None
     if vocab:
-        return URIRef(vocab + token)
+        candidate = vocab + token
+        return URIRef(candidate) if _is_valid_uri(candidate) else None
     return None
 
 
@@ -421,13 +436,14 @@ class CdifBaseModel(RdfBaseModel):
         rdf_uri_generator: RdfUriGenerator | None = None,
     ) -> URIRef | BNode:
         """Serialize declared fields, extra ``@type`` values, and ``model_extra`` properties into RDF."""
-        parent_mappings, parent_vocab = _ACTIVE_JSONLD_CONTEXT.get()
-        token: contextvars.Token[tuple[dict[str, str], str | None]] | None = None
+        parent_mappings, parent_vocab, parent_id_preds = _ACTIVE_JSONLD_CONTEXT.get()
+        token: contextvars.Token[tuple[dict[str, str], str | None, frozenset[str]]] | None = None
         if self.jsonld_context is not None:
-            local_mappings, local_vocab = _extract_context_mappings(self.jsonld_context)
+            local_mappings, local_vocab, local_id_preds = _extract_context_mappings(self.jsonld_context)
             merged_mappings = {**parent_mappings, **local_mappings}
             merged_vocab = local_vocab if local_vocab is not None else parent_vocab
-            token = _ACTIVE_JSONLD_CONTEXT.set((merged_mappings, merged_vocab))
+            merged_id_preds = parent_id_preds | local_id_preds
+            token = _ACTIVE_JSONLD_CONTEXT.set((merged_mappings, merged_vocab, merged_id_preds))
             for prefix, ns_uri in local_mappings.items():
                 if (
                     not prefix.startswith("@")
@@ -445,7 +461,7 @@ class CdifBaseModel(RdfBaseModel):
 
             # Emit any additional @type assertions from rdf_types_jsonld
             if self.rdf_types_jsonld is not None:
-                mappings, vocab = _ACTIVE_JSONLD_CONTEXT.get()
+                mappings, vocab, _ = _ACTIVE_JSONLD_CONTEXT.get()
                 declared_norm, _ = _model_rdf_type_info(type(self))
                 raw_types = (
                     self.rdf_types_jsonld if isinstance(self.rdf_types_jsonld, list) else [self.rdf_types_jsonld]
@@ -499,6 +515,18 @@ class CdifBaseModel(RdfBaseModel):
                 lang = getattr(value, "language", None)
                 if val is not None:
                     return Literal(val, lang=lang)
+            if isinstance(value, str) and not isinstance(value, (URIRef, Literal)):
+                if prop.language:
+                    return Literal(value, lang=prop.language)
+                datatype = prop.datatype_uri()
+                if datatype is not None:
+                    return Literal(value, datatype=datatype)
+                mappings, vocab, id_preds = _ACTIVE_JSONLD_CONTEXT.get()
+                if str(prop.predicate_uri()) in id_preds:
+                    resolved = _resolve_jsonld_iri(value, mappings, vocab)
+                    if isinstance(resolved, URIRef):
+                        return resolved
+                return Literal(value)
         return super()._value_to_node(
             value,
             expected_type,
@@ -519,7 +547,7 @@ class CdifBaseModel(RdfBaseModel):
         rdf_uri_generator: RdfUriGenerator | None = None,
     ) -> None:
         """Resolve an undeclared JSON-LD property key and emit its triples into ``graph``."""
-        mappings, vocab = _ACTIVE_JSONLD_CONTEXT.get()
+        mappings, vocab, _ = _ACTIVE_JSONLD_CONTEXT.get()
         pred = _resolve_jsonld_iri(key, mappings, vocab)
         if not isinstance(pred, URIRef):
             warnings.warn(
@@ -571,13 +599,14 @@ class CdifBaseModel(RdfBaseModel):
         if isinstance(value, (URIRef, BNode, Literal)):
             return value
         if isinstance(value, dict):
-            mappings, vocab = _ACTIVE_JSONLD_CONTEXT.get()
-            local_token: contextvars.Token[tuple[dict[str, str], str | None]] | None = None
+            mappings, vocab, id_preds = _ACTIVE_JSONLD_CONTEXT.get()
+            local_token: contextvars.Token[tuple[dict[str, str], str | None, frozenset[str]]] | None = None
             if "@context" in value:
-                local_map, local_vocab = _extract_context_mappings(value["@context"])
+                local_map, local_vocab, local_id_preds = _extract_context_mappings(value["@context"])
                 mappings = {**mappings, **local_map}
                 vocab = local_vocab if local_vocab is not None else vocab
-                local_token = _ACTIVE_JSONLD_CONTEXT.set((mappings, vocab))
+                id_preds = id_preds | local_id_preds
+                local_token = _ACTIVE_JSONLD_CONTEXT.set((mappings, vocab, id_preds))
             try:
                 # 1. JSON-LD value object: {"@value": ..., "@language": ... / "@type": ...}
                 if "@value" in value:

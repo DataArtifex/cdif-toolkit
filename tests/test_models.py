@@ -423,3 +423,46 @@ def test_unresolvable_extra_property_warns_during_rdf_serialization() -> None:
     )
     with pytest.warns(UserWarning, match="unmapped_local_key"):
         m.to_rdf("turtle")
+
+
+def test_colon_text_stays_literal_in_turtle_serialization() -> None:
+    """Regression test for issue #3: plain strings with colons serialize as Literals, not invalid URIRefs."""
+    ctx = {
+        "schema": "http://schema.org/",
+        "dcterms": "http://purl.org/dc/terms/",
+        "prov": "http://www.w3.org/ns/prov#",
+        "url": {"@id": "schema:url", "@type": "@id"},
+    }
+    m = CdifCoreDataset.from_jsonld(
+        {
+            "@context": ctx,
+            "@id": "https://example.org/ds/1",
+            "@type": ["schema:Dataset"],
+            "schema:name": "x",
+            "schema:url": "https://example.org/ds/1/landing",
+            "schema:conditionsOfAccess": [
+                "access: license",
+                "dcterms:accessRights: http://purl.org/coar/access_right/c_abf2",
+                "pod:accessLevel: public",
+                {"@id": "https://example.org/policy/open"},
+            ],
+        }
+    )
+
+    ttl = m.to_rdf("turtle")
+    g = Graph()
+    g.parse(data=ttl, format="turtle")
+
+    ds_uri = URIRef("https://example.org/ds/1")
+    # Plain strings remain RDF Literals even when containing colons
+    assert (ds_uri, SCHEMA.conditionsOfAccess, Literal("access: license")) in g
+    assert (
+        ds_uri,
+        SCHEMA.conditionsOfAccess,
+        Literal("dcterms:accessRights: http://purl.org/coar/access_right/c_abf2"),
+    ) in g
+    assert (ds_uri, SCHEMA.conditionsOfAccess, Literal("pod:accessLevel: public")) in g
+    # Explicit @id object references remain URIRefs
+    assert (ds_uri, SCHEMA.conditionsOfAccess, URIRef("https://example.org/policy/open")) in g
+    # Context-declared @type: @id predicates coerce valid IRI strings to URIRefs
+    assert (ds_uri, SCHEMA.url, URIRef("https://example.org/ds/1/landing")) in g
