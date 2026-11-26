@@ -408,6 +408,13 @@ class _SchemaResolver:
                 self._scan_for_inline_objects(branch, prop_name)
             return
 
+        if "then" in schema or "else" in schema:
+            if isinstance(schema.get("then"), dict):
+                self._maybe_register_inline(schema["then"], prop_name)
+            if isinstance(schema.get("else"), dict):
+                self._maybe_register_inline(schema["else"], prop_name)
+            return
+
         if schema.get("type") == "object" or "properties" in schema:
             props = schema.get("properties", {})
             if set(props.keys()) <= {"@id"}:
@@ -716,6 +723,13 @@ class _SchemaResolver:
                     _collect(branch)
                 if prop_name == "prov:wasGeneratedBy" and "CdifProvActivity" in self.known_def_names:
                     _add("CdifProvActivity")
+                return
+
+            if "then" in node or "else" in node:
+                if isinstance(node.get("then"), dict):
+                    _collect(node["then"])
+                if isinstance(node.get("else"), dict):
+                    _collect(node["else"])
                 return
 
             jtype = node.get("type")

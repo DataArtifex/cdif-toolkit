@@ -555,3 +555,64 @@ def test_declared_profiles_and_2_0_conformance() -> None:
         ],
     }
     assert [p.key for p in detect_profiles(with_prov)] == ["provenance"]
+
+
+def test_inline_instrument_and_software_in_provenance_activity() -> None:
+    """Regression test for issue #5: schema:instrument accepts inline Product, SoftwareApplication, and @id refs."""
+    from dartfx.cdif.models.common import InstrumentProduct, SoftwareApplication
+
+    ctx = {"schema": "http://schema.org/", "prov": "http://www.w3.org/ns/prov#"}
+
+    # Exact issue #5 reproducer
+    m = load_cdif(
+        {
+            "@context": ctx,
+            "@id": "https://example.org/ds/1",
+            "@type": ["schema:Dataset"],
+            "schema:name": "x",
+            "prov:wasGeneratedBy": [
+                {
+                    "@type": ["schema:Action", "prov:Activity"],
+                    "schema:name": "survey",
+                    "schema:instrument": [
+                        {"@type": ["schema:Product"], "schema:name": "RV Example"},
+                        {
+                            "@type": ["schema:SoftwareApplication"],
+                            "schema:name": "Acquisition SW",
+                            "schema:softwareVersion": "2.1",
+                        },
+                        {"@id": "https://example.org/inst/1"},
+                        {
+                            "@type": ["schema:ChemicalSubstance"],
+                            "schema:additionalType": ["https://www.wikidata.org/entity/Q2356542"],
+                            "schema:name": "NIST SRM 610",
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+
+    assert hasattr(m, "was_generated_by")
+    activities = m.was_generated_by  # type: ignore[attr-defined]
+    assert isinstance(activities, list)
+    assert len(activities) == 1
+    instruments = activities[0].instrument
+    assert isinstance(instruments, list)
+    assert len(instruments) == 4
+    assert isinstance(instruments[0], InstrumentProduct)
+    assert instruments[0].name == "RV Example"
+    assert isinstance(instruments[1], SoftwareApplication)
+    assert instruments[1].software_version == "2.1"
+    assert isinstance(instruments[2], ObjectReference)
+    assert instruments[2].id == "https://example.org/inst/1"
+    assert isinstance(instruments[3], (InstrumentProduct, dict))
+
+    ttl = m.to_rdf("turtle")
+    g = Graph()
+    g.parse(data=ttl, format="turtle")
+    assert (None, RDF.type, SCHEMA.Product) in g
+    assert (None, SCHEMA.name, Literal("RV Example")) in g
+    assert (None, RDF.type, SCHEMA.SoftwareApplication) in g
+    assert (None, SCHEMA.instrument, URIRef("https://example.org/inst/1")) in g
+    assert (None, RDF.type, SCHEMA.ChemicalSubstance) in g

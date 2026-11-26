@@ -1309,7 +1309,16 @@ class HowToStep(CdifBaseModel):
         description="Agent responsible for carrying out this step",
     )
     instrument: Annotated[
-        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        (
+            InstrumentProduct
+            | SoftwareApplication
+            | ObjectReference
+            | dict[str, Any]
+            | URIRef
+            | str
+            | list[InstrumentProduct | SoftwareApplication | ObjectReference | dict[str, Any] | URIRef | str]
+            | None
+        ),
         RdfProperty(SCHEMA.instrument),
     ] = Field(
         default=None,
@@ -1787,14 +1796,7 @@ class SentinelValueDomain(CdifBaseModel):
     cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
 
     takes_values_from: Annotated[
-        (
-            EnumerationDomain
-            | ObjectReference
-            | URIRef
-            | str
-            | list[EnumerationDomain | ObjectReference | URIRef | str]
-            | None
-        ),
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
         RdfProperty(CDIF.takesValuesFrom),
     ] = Field(
         default=None,
@@ -1983,14 +1985,7 @@ class SubstantiveValueDomain(CdifBaseModel):
     cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
 
     takes_values_from: Annotated[
-        (
-            EnumerationDomain
-            | ObjectReference
-            | URIRef
-            | str
-            | list[EnumerationDomain | ObjectReference | URIRef | str]
-            | None
-        ),
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
         RdfProperty(CDIF.takesValuesFrom),
     ] = Field(
         default=None,
@@ -2272,21 +2267,7 @@ class CdifConcept(CdifBaseModel):
 
 
 class Action(CdifBaseModel):
-    """
-    this element defines an action (operation) that can be invoked via messages using the protocol defined. In most
-    cases this will be an http request via TCP/IP, but in desktop or LAN environments, other protocols might be used.
-    The target property defines the endpoint and syntax for invoking the action. Result specifies the encoding format
-    for the (possible) response(s) when the action is invoked. Object specifies the information model for the resource
-    that is the object of the action. This approach is an adoptation of the Action Blog Post from schema.org (see
-    https://schema.org/docs/actions.html, and https://github.com/schemaorg/suggestions-questions-
-    brainstorming/issues/62)
-    """
-
     rdf_type: ClassVar[Any] = [SCHEMA.Action]
-    cdif_required_fields: ClassVar[tuple[str, ...]] = (
-        "schema:name",
-        "schema:target",
-    )
 
     name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(
         default=None,
@@ -2336,12 +2317,10 @@ class CatalogRecord(CdifBaseModel):
         default=None,
         alias="dcterms:conformsTo",
     )
-    additional_type: Annotated[
-        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
-        RdfProperty(SCHEMA.additionalType),
-    ] = Field(
+    date_modified: Annotated[str | list[str] | None, RdfProperty(SCHEMA.dateModified)] = Field(
         default=None,
-        alias="schema:additionalType",
+        alias="schema:dateModified",
+        description="Date this metadata record was last modified (ISO 8601).",
     )
     about: Annotated[
         ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
@@ -2349,6 +2328,14 @@ class CatalogRecord(CdifBaseModel):
     ] = Field(
         default=None,
         alias="schema:about",
+        description="Reference back to the instrument @id.",
+    )
+    additional_type: Annotated[
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        RdfProperty(SCHEMA.additionalType),
+    ] = Field(
+        default=None,
+        alias="schema:additionalType",
     )
     maintainer: Annotated[
         Person | Organization | list[Person | Organization] | None,
@@ -2442,7 +2429,16 @@ class CdifProvActivity(CdifBaseModel):
         ),
     )
     instrument: Annotated[
-        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        (
+            InstrumentProduct
+            | SoftwareApplication
+            | ObjectReference
+            | dict[str, Any]
+            | URIRef
+            | str
+            | list[InstrumentProduct | SoftwareApplication | ObjectReference | dict[str, Any] | URIRef | str]
+            | None
+        ),
         RdfProperty(SCHEMA.instrument),
     ] = Field(
         default=None,
@@ -3045,13 +3041,22 @@ class Entity(CdifBaseModel):
 
 class EntryPoint(CdifBaseModel):
     """
-    specifies the request target location and request syntax. Documentation of the URL end point and syntax to invoke
-    the service. This schema doesn't handle post requests.
+    The entry point being linked to. Deliberately not sealed: real targets also carry schema:httpMethod,
+    schema:urlTemplate, schema:contentType and domain-specific properties, and JSON-LD is open-world.
     """
 
     rdf_type: ClassVar[Any] = [SCHEMA.EntryPoint]
-    cdif_required_fields: ClassVar[tuple[str, ...]] = ("schema:urlTemplate",)
 
+    name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(default=None, alias="schema:name")
+    url: Annotated[URIRef | str | list[URIRef | str] | None, RdfProperty(SCHEMA.url)] = Field(
+        default=None,
+        alias="schema:url",
+    )
+    encoding_format: Annotated[str | list[str] | None, RdfProperty(SCHEMA.encodingFormat)] = Field(
+        default=None,
+        alias="schema:encodingFormat",
+        description="registered MIME types are expected",
+    )
     description: Annotated[str | list[str] | None, RdfProperty(SCHEMA.description)] = Field(
         default=None,
         alias="schema:description",
@@ -3079,16 +3084,6 @@ class EntryPoint(CdifBaseModel):
             "for messages in resonses from..."
         ),
     )
-    encoding_format: Annotated[str | list[str] | None, RdfProperty(SCHEMA.encodingFormat)] = Field(
-        default=None,
-        alias="schema:encodingFormat",
-        description="registered MIME types are expected",
-    )
-    name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(default=None, alias="schema:name")
-    url: Annotated[URIRef | str | list[URIRef | str] | None, RdfProperty(SCHEMA.url)] = Field(
-        default=None,
-        alias="schema:url",
-    )
 
 
 class EnumerationDomain(CdifBaseModel):
@@ -3098,7 +3093,10 @@ class EnumerationDomain(CdifBaseModel):
     """
 
     rdf_type: ClassVar[Any] = [CDIF.EnumerationDomain]
-    cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
+    cdif_required_fields: ClassVar[tuple[str, ...]] = (
+        "@type",
+        "cdif:references",
+    )
 
     identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDIF.identifier)] = Field(
         default=None,
@@ -3108,7 +3106,7 @@ class EnumerationDomain(CdifBaseModel):
     name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(
         default=None,
         alias="schema:name",
-        description="Human understandable name (linguistic signifier, word, phrase, or mnemonic).",
+        description="Human understandable name (liguistic signifier, word, phrase, or mnemonic).",
     )
     references: Annotated[
         ConceptScheme | ObjectReference | URIRef | str | list[ConceptScheme | ObjectReference | URIRef | str] | None,
@@ -3124,14 +3122,6 @@ class EnumerationDomain(CdifBaseModel):
         default=None,
         alias="cdif:purpose",
         description="Intent or reason for the object/the description of the object.",
-    )
-    description: Annotated[str | list[str] | None, RdfProperty(SCHEMA.description)] = Field(
-        default=None,
-        alias="schema:description",
-        description=(
-            "Prose statement of the values this domain admits. Required when cdif:references is absent, so that "
-            "a domain naming no codelist still says what it enumerates."
-        ),
     )
 
 
@@ -3232,8 +3222,168 @@ class Instant(CdifBaseModel):
     )
 
 
+class InstrumentProduct(CdifBaseModel):
+    """
+    Schema for describing laboratory instruments and instrument systems. Supports ownership, manufacturer, model,
+    commissioning dates, hierarchical sub-components via schema:hasPart, and domain-specific typing. Instruments may
+    be standalone devices or complex systems with sub-components.
+    """
+
+    rdf_type: ClassVar[Any] = [SCHEMA.Product]
+    cdif_required_fields: ClassVar[tuple[str, ...]] = (
+        "@type",
+        "schema:name",
+    )
+
+    additional_type: Annotated[
+        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
+        RdfProperty(SCHEMA.additionalType),
+    ] = Field(
+        default=None,
+        alias="schema:additionalType",
+        description=(
+            "Domain-specific type classifications. Should include a scientific instrument type URI (e.g. "
+            "wd:Q3099911 for Wikidata scientific instrument)."
+        ),
+    )
+    name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(
+        default=None,
+        alias="schema:name",
+        description="Human-readable name for this instrument.",
+    )
+    description: Annotated[str | list[str] | None, RdfProperty(SCHEMA.description)] = Field(
+        default=None,
+        alias="schema:description",
+        description="Text description of this instrument, its purpose, and capabilities.",
+    )
+    alternate_name: Annotated[
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        RdfProperty(SCHEMA.alternateName),
+    ] = Field(
+        default=None,
+        alias="schema:alternateName",
+        description="Alternate name(s), e.g. specific make/model designation, common abbreviation.",
+    )
+    identifier: Annotated[Identifier | str | list[Identifier | str] | None, RdfProperty(SCHEMA.identifier)] = Field(
+        default=None,
+        alias="schema:identifier",
+        description=(
+            "Formal identifier(s) for this instrument. Use PropertyValue for structured identifiers (e.g. "
+            "PIDINST, serial number, inventory number)."
+        ),
+    )
+    url: Annotated[URIRef | str | list[URIRef | str] | None, RdfProperty(SCHEMA.url)] = Field(
+        default=None,
+        alias="schema:url",
+        description="Landing page URL for this instrument.",
+    )
+    manufacturer: Annotated[Organization | list[Organization] | None, RdfProperty(SCHEMA.manufacturer)] = Field(
+        default=None,
+        alias="schema:manufacturer",
+        description="Organization that manufactured this instrument.",
+    )
+    model: Annotated[ProductModel | list[ProductModel] | None, RdfProperty(SCHEMA.model)] = Field(
+        default=None,
+        alias="schema:model",
+        description="Product model information for this instrument.",
+    )
+    category: Annotated[DefinedTerm | list[DefinedTerm] | None, RdfProperty(SCHEMA.category)] = Field(
+        default=None,
+        alias="schema:category",
+        description="Instrument type classification(s) from a controlled vocabulary.",
+    )
+    owner: Annotated[Organization | list[Organization] | None, RdfProperty(SCHEMA.owner)] = Field(
+        default=None,
+        alias="schema:owner",
+        description="Organization that owns this instrument.",
+    )
+    contributor: Annotated[Contributor | list[Contributor] | None, RdfProperty(SCHEMA.contributor)] = Field(
+        default=None,
+        alias="schema:contributor",
+        description=(
+            "Agents associated with this instrument in specific roles (e.g. operator, custodian, principal "
+            "investigator). Use schema:owner for the owning organization."
+        ),
+    )
+    additional_property: Annotated[
+        (
+            AdditionalProperty
+            | AdditionalPropertySpecification
+            | list[AdditionalProperty | AdditionalPropertySpecification]
+            | None
+        ),
+        RdfProperty(SCHEMA.additionalProperty),
+    ] = Field(
+        default=None,
+        alias="schema:additionalProperty",
+        description=(
+            "Instrument-specific properties (measured variables, detection limits, calibration information, "
+            "operating parameters, etc.). On a procedure / plan instrument (e.g. an instrument named directly "
+            "on an..."
+        ),
+    )
+    valid_from: Annotated[str | list[str] | None, RdfProperty(SCHEMA.validFrom)] = Field(
+        default=None,
+        alias="schema:validFrom",
+        description="Date the instrument was commissioned (ISO 8601).",
+    )
+    valid_through: Annotated[str | list[str] | None, RdfProperty(SCHEMA.validThrough)] = Field(
+        default=None,
+        alias="schema:validThrough",
+        description="Date the instrument was decommissioned (ISO 8601). Absent if still operational.",
+    )
+    has_part: Annotated[
+        (
+            InstrumentComponent
+            | ObjectReference
+            | URIRef
+            | str
+            | list[InstrumentComponent | ObjectReference | URIRef | str]
+            | None
+        ),
+        RdfProperty(SCHEMA.hasPart),
+    ] = Field(
+        default=None,
+        alias="schema:hasPart",
+        description=(
+            "Sub-components of this instrument system. Each item is either an inline instrument description or "
+            "an @id reference."
+        ),
+    )
+    related_link: Annotated[LinkRole | list[LinkRole] | None, RdfProperty(SCHEMA.relatedLink)] = Field(
+        default=None,
+        alias="schema:relatedLink",
+        description=(
+            "Links to related resources (manuals, datasheets, calibration records, related instruments), each "
+            "naming how the target relates to the instrument. Uses the same linkRole block as cdifCore; before "
+            "20..."
+        ),
+    )
+    subject_of: Annotated[CatalogRecord | list[CatalogRecord] | None, RdfProperty(SCHEMA.subjectOf)] = Field(
+        default=None,
+        alias="schema:subjectOf",
+        description="Catalog record metadata-about-metadata for this instrument description.",
+    )
+
+
 class LinkRole(CdifBaseModel):
+    """
+    A typed link, implemented as a schema.org LinkRole: schema:linkRelationship names how the target relates to the
+    subject, and schema:target carries the EntryPoint actually being linked to. This is the right shape when the
+    relationship itself is the point -- "this is the canonical version of", "this is the download endpoint for". Where
+    the value is simply a work at a URL, such as a license or a terms-of-service document, use
+    schemaorgProperties/labeledLink instead: a licence is a work, not a role, and wrapping it in a Role forces every
+    consumer through an indirection to reach the thing itself. Defined here as a block rather than inline in a profile
+    (where it lived until 2026-09-23) so that more than one consumer can reuse it. While it was inline in cdifCore,
+    schemaorgProperties/instrument could not reach it and defined schema:relatedLink as a labeled link instead -- the
+    same property carrying two different shapes depending on which node held it.
+    """
+
     rdf_type: ClassVar[Any] = [SCHEMA.LinkRole]
+    cdif_required_fields: ClassVar[tuple[str, ...]] = (
+        "@type",
+        "schema:linkRelationship",
+    )
 
     link_relationship: Annotated[
         CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
@@ -3241,10 +3391,20 @@ class LinkRole(CdifBaseModel):
     ] = Field(
         default=None,
         alias="schema:linkRelationship",
+        description=(
+            "How the target relates to the subject, as a controlled-vocabulary value or a plain string label. "
+            "Required: a typed link whose relationship is unstated carries no more information than a bare URL, "
+            "w..."
+        ),
     )
     target: Annotated[EntryPoint | list[EntryPoint] | None, RdfProperty(SCHEMA.target)] = Field(
         default=None,
         alias="schema:target",
+        description=(
+            "The entry point being linked to. Deliberately not sealed: real targets also carry "
+            "schema:httpMethod, schema:urlTemplate, schema:contentType and domain-specific properties, and "
+            "JSON-LD is open-world."
+        ),
     )
 
 
@@ -3354,10 +3514,56 @@ class MonetaryGrant(CdifBaseModel):
 
 class PartNode(CdifBaseModel):
     """
-    Multi-dimensional data cube structure using DDI-CDI. Typed as ada:dataCube and cdi:StructuredDataSet per CDIF 2026
-    alignment.
+    A sub-component of an instrument system. Uses the same structure as the parent instrument but without nesting
+    (single level of hasPart).
     """
 
+    cdif_required_fields: ClassVar[tuple[str, ...]] = (
+        "@type",
+        "schema:name",
+    )
+
+    name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(default=None, alias="schema:name")
+    description: Annotated[str | list[str] | None, RdfProperty(SCHEMA.description)] = Field(
+        default=None,
+        alias="schema:description",
+    )
+    alternate_name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.alternateName)] = Field(
+        default=None,
+        alias="schema:alternateName",
+    )
+    identifier: Annotated[Identifier | str | list[Identifier | str] | None, RdfProperty(SCHEMA.identifier)] = Field(
+        default=None,
+        alias="schema:identifier",
+    )
+    additional_type: Annotated[
+        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
+        RdfProperty(SCHEMA.additionalType),
+    ] = Field(
+        default=None,
+        alias="schema:additionalType",
+        description="Component type classification.",
+    )
+    additional_property: Annotated[
+        (
+            AdditionalProperty
+            | AdditionalPropertySpecification
+            | list[AdditionalProperty | AdditionalPropertySpecification]
+            | None
+        ),
+        RdfProperty(SCHEMA.additionalProperty),
+    ] = Field(
+        default=None,
+        alias="schema:additionalProperty",
+    )
+    manufacturer: Annotated[Organization | list[Organization] | None, RdfProperty(SCHEMA.manufacturer)] = Field(
+        default=None,
+        alias="schema:manufacturer",
+    )
+    model: Annotated[ProductModel | list[ProductModel] | None, RdfProperty(SCHEMA.model)] = Field(
+        default=None,
+        alias="schema:model",
+    )
     has_physical_mapping: Annotated[
         dict[str, Any] | list[dict[str, Any]] | None,
         RdfProperty(CDIF.hasPhysicalMapping),
@@ -3548,13 +3754,23 @@ class Place(CdifBaseModel):
 
 
 class ProductModel(CdifBaseModel):
-    rdf_type: ClassVar[Any] = [SCHEMA.ProductModel]
-    cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
+    """Product model information for this instrument."""
 
-    name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(default=None, alias="schema:name")
+    rdf_type: ClassVar[Any] = [SCHEMA.ProductModel]
+    cdif_required_fields: ClassVar[tuple[str, ...]] = (
+        "@type",
+        "schema:name",
+    )
+
+    name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(
+        default=None,
+        alias="schema:name",
+        description="Model name or number.",
+    )
     identifier: Annotated[Identifier | str | list[Identifier | str] | None, RdfProperty(SCHEMA.identifier)] = Field(
         default=None,
         alias="schema:identifier",
+        description="Model identifier.",
     )
 
 
@@ -3919,6 +4135,26 @@ class Role(CdifBaseModel):
     ] = Field(
         default=None,
         alias="schema:contributor",
+    )
+
+
+class SoftwareApplication(CdifBaseModel):
+    """Software used by the activity (acquisition, reduction, processing)."""
+
+    rdf_type: ClassVar[Any] = [SCHEMA.SoftwareApplication]
+    cdif_required_fields: ClassVar[tuple[str, ...]] = (
+        "@type",
+        "schema:name",
+    )
+
+    name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(default=None, alias="schema:name")
+    software_version: Annotated[str | list[str] | None, RdfProperty(SCHEMA.softwareVersion)] = Field(
+        default=None,
+        alias="schema:softwareVersion",
+    )
+    url: Annotated[URIRef | str | list[URIRef | str] | None, RdfProperty(SCHEMA.url)] = Field(
+        default=None,
+        alias="schema:url",
     )
 
 
@@ -4296,6 +4532,7 @@ Fingerprint.model_rebuild()
 GeoCoordinates.model_rebuild()
 GeoShape.model_rebuild()
 Instant.model_rebuild()
+InstrumentProduct.model_rebuild()
 LinkRole.model_rebuild()
 LongDataStructure.model_rebuild()
 ManifestPart.model_rebuild()
@@ -4310,6 +4547,7 @@ QualityMeasurement.model_rebuild()
 QuantitativeValue.model_rebuild()
 RepresentedVariable.model_rebuild()
 Role.model_rebuild()
+SoftwareApplication.model_rebuild()
 Thing.model_rebuild()
 TimePosition.model_rebuild()
 UnitType.model_rebuild()
@@ -4364,6 +4602,7 @@ __all__ = [
     "IdentifierComponent",
     "Instant",
     "InstrumentComponent",
+    "InstrumentProduct",
     "IsStructuredByProperty",
     "LanguageTaggedValue",
     "LinkRole",
@@ -4389,6 +4628,7 @@ __all__ = [
     "RoleFiller",
     "SentinelValueDomain",
     "SkosConceptLanguageTaggedValue",
+    "SoftwareApplication",
     "Statistics",
     "StatisticsCollection",
     "SubstantiveValueDomain",
