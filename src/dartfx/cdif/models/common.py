@@ -9,7 +9,6 @@ from pydantic import Field
 from rdflib import URIRef
 
 from dartfx.cdif.models._base import CdifBaseModel
-from dartfx.cdif.models.vocabularies import XsdDataType
 from dartfx.cdif.namespaces import CDI, CDIF, CSVW, DCAT, DCTERMS, DQV, GEOSPARQL, PROV, SCHEMA, SKOS, SPDX, TIME
 from dartfx.rdf.pydantic import RdfProperty
 
@@ -120,14 +119,16 @@ class AgentInRole(CdifBaseModel):
     For more granularity on how a person contributed to a Dataset, use schema:Role. The schema.org documentation does
     not state that the Role type is an expected data type of author, creator and contributor, but that is addressed in
     this blog post (http://blog.schema.org/2014/06/introducing-role.html). see https://github.com/ESIPFed/science-on-
-    schema.org/blob/develop/guides/Dataset.md#roles-of-people
+    schema.org/blob/develop/guides/Dataset.md#roles-of-people. The Role holds the agent under the property it sits
+    under, as schema.org's Role pattern and validator.schema.org require -- schema:contributor inside a contributor
+    Role, schema:agent inside an activity's agent Role, schema:participant inside a participant Role. At least one is
+    required.
     """
 
     rdf_type: ClassVar[Any] = [SCHEMA.Role]
     cdif_required_fields: ClassVar[tuple[str, ...]] = (
         "@type",
         "schema:roleName",
-        "schema:contributor",
     )
 
     role_name: Annotated[
@@ -137,20 +138,17 @@ class AgentInRole(CdifBaseModel):
         default=None,
         alias="schema:roleName",
     )
-    contributor: Annotated[
-        (
-            Person
-            | Organization
-            | ObjectReference
-            | URIRef
-            | str
-            | list[Person | Organization | ObjectReference | URIRef | str]
-            | None
-        ),
-        RdfProperty(SCHEMA.contributor),
-    ] = Field(
+    contributor: Annotated[RoleFiller | list[RoleFiller] | None, RdfProperty(SCHEMA.contributor)] = Field(
         default=None,
         alias="schema:contributor",
+    )
+    agent: Annotated[RoleFiller | list[RoleFiller] | None, RdfProperty(SCHEMA.agent)] = Field(
+        default=None,
+        alias="schema:agent",
+    )
+    participant: Annotated[RoleFiller | list[RoleFiller] | None, RdfProperty(SCHEMA.participant)] = Field(
+        default=None,
+        alias="schema:participant",
     )
 
 
@@ -163,20 +161,6 @@ class AttributeComponent(CdifBaseModel):
     rdf_type: ClassVar[Any] = [CDI.AttributeComponent]
     cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
 
-    qualifies: Annotated[
-        (
-            DataStructureComponent
-            | ObjectReference
-            | URIRef
-            | str
-            | list[DataStructureComponent | ObjectReference | URIRef | str]
-            | None
-        ),
-        RdfProperty(CDIF.qualifies),
-    ] = Field(
-        default=None,
-        alias="cdif:qualifies",
-    )
     identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDIF.identifier)] = Field(
         default=None,
         alias="cdif:identifier",
@@ -184,12 +168,12 @@ class AttributeComponent(CdifBaseModel):
     )
     is_defined_by_variable: Annotated[
         (
-            CdifRepresentedVariable
+            RepresentedVariable
             | CdifInstanceVariable
             | ObjectReference
             | URIRef
             | str
-            | list[CdifRepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
+            | list[RepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
             | None
         ),
         RdfProperty(CDIF.isDefinedBy_Variable),
@@ -208,6 +192,37 @@ class AttributeComponent(CdifBaseModel):
         default=None,
         alias="cdif:semantic",
         description="Qualifies the purpose or use expressed as a paired external controlled vocabulary.",
+    )
+    qualifies: Annotated[
+        (
+            IdentifierComponent
+            | MeasureComponent
+            | DimensionComponent
+            | VariableValueComponent
+            | VariableDescriptorComponent
+            | ObjectReference
+            | URIRef
+            | str
+            | list[
+                IdentifierComponent
+                | MeasureComponent
+                | DimensionComponent
+                | VariableValueComponent
+                | VariableDescriptorComponent
+                | ObjectReference
+                | URIRef
+                | str
+            ]
+            | None
+        ),
+        RdfProperty(CDIF.qualifies),
+    ] = Field(
+        default=None,
+        alias="cdif:qualifies",
+        description=(
+            "The data structure components whose observations this attribute qualifies. Any component except "
+            "another AttributeComponent, inline or by @id reference."
+        ),
     )
 
 
@@ -630,10 +645,10 @@ class CdifRepresentedVariable(CdifBaseModel):
 
     described_unit_of_measure: Annotated[
         CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
-        RdfProperty(CDIF.describedUnitOfMeasure),
+        RdfProperty(CDI.describedUnitOfMeasure),
     ] = Field(
         default=None,
-        alias="cdif:describedUnitOfMeasure",
+        alias="cdi:describedUnitOfMeasure",
         description=(
             "The unit in which the data values are measured (kg, pound, euro), expressed as a value from a "
             "controlled system of entries (i.e., QDT). Supports the provision of an identifier for the entry in "
@@ -642,10 +657,10 @@ class CdifRepresentedVariable(CdifBaseModel):
     )
     has_intended_data_type: Annotated[
         CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
-        RdfProperty(CDIF.hasIntendedDataType),
+        RdfProperty(CDI.hasIntendedDataType),
     ] = Field(
         default=None,
-        alias="cdif:hasIntendedDataType",
+        alias="cdi:hasIntendedDataType",
         description=(
             "The data type intended to be used by this variable. Supports the optional use of an external "
             "controlled vocabulary."
@@ -710,10 +725,10 @@ class CdifRepresentedVariable(CdifBaseModel):
     )
     unit_of_measure_kind: Annotated[
         CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
-        RdfProperty(CDIF.unitOfMeasureKind),
+        RdfProperty(CDI.unitOfMeasureKind),
     ] = Field(
         default=None,
-        alias="cdif:unitOfMeasureKind",
+        alias="cdi:unitOfMeasureKind",
         description=(
             "Kind of unit of measure, so that it may be prone to translation to equivalent UOMs. Example values "
             'include "acceleration," "temperature," "salinity", etc. This description exists at the '
@@ -737,18 +752,18 @@ class CdifRepresentedVariable(CdifBaseModel):
             "labels with different content, for example, labels with differing length limitations."
         ),
     )
-    external_definition: Annotated[Reference | list[Reference] | None, RdfProperty(CDIF.externalDefinition)] = Field(
+    external_definition: Annotated[Reference | list[Reference] | None, RdfProperty(CDI.externalDefinition)] = Field(
         default=None,
-        alias="cdif:externalDefinition",
+        alias="cdi:externalDefinition",
         description=(
             "A reference to an external definition of a concept (that is, a concept which is described outside "
             "the content of the DDI-CDI metadata description). An example is a SKOS concept. The definition "
             "prop..."
         ),
     )
-    identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDIF.identifier)] = Field(
+    identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDI.identifier)] = Field(
         default=None,
-        alias="cdif:identifier",
+        alias="cdi:identifier",
         description="Identifier for objects requiring short- or long-lasting referencing and management.",
     )
     name: Annotated[str | list[str] | None, RdfProperty(CDIF.name)] = Field(
@@ -765,7 +780,6 @@ class CdifRepresentedVariable(CdifBaseModel):
     ] = Field(
         default=None,
         alias="cdif:uses_Concept",
-        description="Specifies the concept(s) that this variable expresses or aligns with.",
     )
 
 
@@ -788,6 +802,22 @@ class Concept(CdifBaseModel):
             "Preferred lexical label for this concept. A single string, a single language-tagged value, or an "
             "array of language-tagged values. Each language should appear at most once."
         ),
+    )
+    alt_label: Annotated[
+        LanguageTaggedValue | str | list[LanguageTaggedValue | str] | None,
+        RdfProperty(SKOS.altLabel),
+    ] = Field(
+        default=None,
+        alias="skos:altLabel",
+        description="Alternative lexical labels (acronyms, abbreviations, spelling variants).",
+    )
+    hidden_label: Annotated[
+        LanguageTaggedValue | str | list[LanguageTaggedValue | str] | None,
+        RdfProperty(SKOS.hiddenLabel),
+    ] = Field(
+        default=None,
+        alias="skos:hiddenLabel",
+        description="Labels accessible to free-text search but not displayed.",
     )
     notation: Annotated[str | list[str] | None, RdfProperty(SKOS.notation)] = Field(
         default=None,
@@ -842,6 +872,14 @@ class Concept(CdifBaseModel):
         alias="skos:editorialNote",
         description="Note for editors and maintainers.",
     )
+    example: Annotated[
+        LanguageTaggedValue | str | list[LanguageTaggedValue | str] | None,
+        RdfProperty(SKOS.example),
+    ] = Field(
+        default=None,
+        alias="skos:example",
+        description="Example of the use of this concept.",
+    )
     in_scheme: Annotated[
         ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
         RdfProperty(SKOS.inScheme),
@@ -874,6 +912,61 @@ class Concept(CdifBaseModel):
         alias="skos:narrower",
         description="Narrower (child) concepts in the hierarchy. Items are inline concept objects or @id references.",
     )
+    related: Annotated[
+        Concept | ObjectReference | URIRef | str | list[Concept | ObjectReference | URIRef | str] | None,
+        RdfProperty(SKOS.related),
+    ] = Field(
+        default=None,
+        alias="skos:related",
+        description=(
+            "Associative (non-hierarchical) relations. Items are inline concept objects or @id references. "
+            "Shaped like skos:broader/skos:narrower for consistency within this block. SKOS integrity condition "
+            "S27..."
+        ),
+    )
+    exact_match: Annotated[
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        RdfProperty(SKOS.exactMatch),
+    ] = Field(
+        default=None,
+        alias="skos:exactMatch",
+        description="Concepts in other schemes with equivalent meaning, by @id.",
+    )
+    close_match: Annotated[
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        RdfProperty(SKOS.closeMatch),
+    ] = Field(
+        default=None,
+        alias="skos:closeMatch",
+        description=(
+            "Concepts in other schemes with sufficiently similar meaning to be interchangeable in some "
+            "applications, by @id."
+        ),
+    )
+    broad_match: Annotated[
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        RdfProperty(SKOS.broadMatch),
+    ] = Field(
+        default=None,
+        alias="skos:broadMatch",
+        description="Broader concepts in other schemes, by @id.",
+    )
+    narrow_match: Annotated[
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        RdfProperty(SKOS.narrowMatch),
+    ] = Field(
+        default=None,
+        alias="skos:narrowMatch",
+        description="Narrower concepts in other schemes, by @id.",
+    )
+    related_match: Annotated[
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        RdfProperty(SKOS.relatedMatch),
+    ] = Field(
+        default=None,
+        alias="skos:relatedMatch",
+        description="Associatively related concepts in other schemes, by @id.",
+    )
 
 
 class Contributor(CdifBaseModel):
@@ -881,14 +974,16 @@ class Contributor(CdifBaseModel):
     For more granularity on how a person contributed to a Dataset, use schema:Role. The schema.org documentation does
     not state that the Role type is an expected data type of author, creator and contributor, but that is addressed in
     this blog post (http://blog.schema.org/2014/06/introducing-role.html). see https://github.com/ESIPFed/science-on-
-    schema.org/blob/develop/guides/Dataset.md#roles-of-people
+    schema.org/blob/develop/guides/Dataset.md#roles-of-people. The Role holds the agent under the property it sits
+    under, as schema.org's Role pattern and validator.schema.org require -- schema:contributor inside a contributor
+    Role, schema:agent inside an activity's agent Role, schema:participant inside a participant Role. At least one is
+    required.
     """
 
     rdf_type: ClassVar[Any] = [SCHEMA.Role]
     cdif_required_fields: ClassVar[tuple[str, ...]] = (
         "@type",
         "schema:roleName",
-        "schema:contributor",
     )
 
     role_name: Annotated[
@@ -898,20 +993,57 @@ class Contributor(CdifBaseModel):
         default=None,
         alias="schema:roleName",
     )
-    contributor: Annotated[
+    contributor: Annotated[RoleFiller | list[RoleFiller] | None, RdfProperty(SCHEMA.contributor)] = Field(
+        default=None,
+        alias="schema:contributor",
+    )
+    agent: Annotated[RoleFiller | list[RoleFiller] | None, RdfProperty(SCHEMA.agent)] = Field(
+        default=None,
+        alias="schema:agent",
+    )
+    participant: Annotated[RoleFiller | list[RoleFiller] | None, RdfProperty(SCHEMA.participant)] = Field(
+        default=None,
+        alias="schema:participant",
+    )
+
+
+class DataStructureComponent(CdifBaseModel):
+    """
+    Members common to every data structure component. Composed into each component below with allOf; not a component
+    type in its own right, and not a branch of this schema's root anyOf.
+    """
+
+    identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDIF.identifier)] = Field(
+        default=None,
+        alias="cdif:identifier",
+        description="Identifier for objects requiring short- or long-lasting referencing and management.",
+    )
+    is_defined_by_variable: Annotated[
         (
-            Person
-            | Organization
+            RepresentedVariable
+            | CdifInstanceVariable
             | ObjectReference
             | URIRef
             | str
-            | list[Person | Organization | ObjectReference | URIRef | str]
+            | list[RepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
             | None
         ),
-        RdfProperty(SCHEMA.contributor),
+        RdfProperty(CDIF.isDefinedBy_Variable),
     ] = Field(
         default=None,
-        alias="schema:contributor",
+        alias="cdif:isDefinedBy_Variable",
+        description=(
+            "The variable this component is a role of -- a RepresentedVariable or an InstanceVariable, inline "
+            "or by @id reference. See the note above $defs."
+        ),
+    )
+    semantic: Annotated[
+        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
+        RdfProperty(CDIF.semantic),
+    ] = Field(
+        default=None,
+        alias="cdif:semantic",
+        description="Qualifies the purpose or use expressed as a paired external controlled vocabulary.",
     )
 
 
@@ -963,6 +1095,18 @@ class DefinedTerm(CdifBaseModel):
         alias="schema:termCode",
         description="A representative code for this keyword in the controlled vocabulary. Analogous to skos:Notation",
     )
+    about: Annotated[
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        RdfProperty(SCHEMA.about),
+    ] = Field(
+        default=None,
+        alias="schema:about",
+        description=(
+            "What this term is about, or the part it plays in the record, as EITHER a plain string OR an object "
+            'reference ({"@id": "<uri>"}). schema.org lists schema:DefinedTerm in the domain of schema:about. '
+            "I..."
+        ),
+    )
 
 
 class DimensionComponent(CdifBaseModel):
@@ -981,14 +1125,19 @@ class DimensionComponent(CdifBaseModel):
         "cdif:isDefinedBy_Variable",
     )
 
+    identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDIF.identifier)] = Field(
+        default=None,
+        alias="cdif:identifier",
+        description="Identifier for objects requiring short- or long-lasting referencing and management.",
+    )
     is_defined_by_variable: Annotated[
         (
-            CdifRepresentedVariable
+            RepresentedVariable
             | CdifInstanceVariable
             | ObjectReference
             | URIRef
             | str
-            | list[CdifRepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
+            | list[RepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
             | None
         ),
         RdfProperty(CDIF.isDefinedBy_Variable),
@@ -998,6 +1147,23 @@ class DimensionComponent(CdifBaseModel):
         description=(
             "The variable this component is a role of -- a RepresentedVariable or an InstanceVariable, inline "
             "or by @id reference. See the note above $defs."
+        ),
+    )
+    semantic: Annotated[
+        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
+        RdfProperty(CDIF.semantic),
+    ] = Field(
+        default=None,
+        alias="cdif:semantic",
+        description="Qualifies the purpose or use expressed as a paired external controlled vocabulary.",
+    )
+    categorical_additivity: Annotated[bool | list[bool] | None, RdfProperty(CDIF.categoricalAdditivity)] = Field(
+        default=None,
+        alias="cdif:categoricalAdditivity",
+        description=(
+            "Indicates whether categories at a specific level can be combined to provide the value for their "
+            "shared parent category. Value is True if categories can be added together (collapsed) to create "
+            "highe..."
         ),
     )
 
@@ -1250,48 +1416,6 @@ class IdentifierComponent(CdifBaseModel):
         "cdif:isDefinedBy_Variable",
     )
 
-    is_defined_by_variable: Annotated[
-        (
-            CdifRepresentedVariable
-            | CdifInstanceVariable
-            | ObjectReference
-            | URIRef
-            | str
-            | list[CdifRepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
-            | None
-        ),
-        RdfProperty(CDIF.isDefinedBy_Variable),
-    ] = Field(
-        default=None,
-        alias="cdif:isDefinedBy_Variable",
-        description=(
-            "The variable this component is a role of -- a RepresentedVariable or an InstanceVariable, inline "
-            "or by @id reference. See the note above $defs."
-        ),
-    )
-
-
-class LanguageTaggedValue(CdifBaseModel):
-    """An RDF literal value with a language tag, serialized as a JSON-LD value object."""
-
-    value: str | None = Field(default=None, alias="@value", description="The text content.")
-    language: str | None = Field(default=None, alias="@language", description="BCP 47 language tag (e.g. en, fr, de).")
-
-
-class MeasureComponent(CdifBaseModel):
-    """Role given to a represented variable in the context of a data structure to hold the observed/derived values."""
-
-    rdf_type: ClassVar[Any] = [CDI.MeasureComponent]
-    cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
-
-    name: Annotated[str | list[str] | None, RdfProperty(CDIF.name)] = Field(
-        default=None,
-        alias="cdif:name",
-        description=(
-            "Human understandable name (linguistic signifier, word, phrase, or mnemonic). May follow ISO/IEC "
-            "11179-5 naming principles, and have context provided to specify usage."
-        ),
-    )
     identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDIF.identifier)] = Field(
         default=None,
         alias="cdif:identifier",
@@ -1299,12 +1423,12 @@ class MeasureComponent(CdifBaseModel):
     )
     is_defined_by_variable: Annotated[
         (
-            CdifRepresentedVariable
+            RepresentedVariable
             | CdifInstanceVariable
             | ObjectReference
             | URIRef
             | str
-            | list[CdifRepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
+            | list[RepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
             | None
         ),
         RdfProperty(CDIF.isDefinedBy_Variable),
@@ -1323,6 +1447,135 @@ class MeasureComponent(CdifBaseModel):
         default=None,
         alias="cdif:semantic",
         description="Qualifies the purpose or use expressed as a paired external controlled vocabulary.",
+    )
+
+
+class InstrumentComponent(CdifBaseModel):
+    """
+    A sub-component of an instrument system (for example a sensor, or a sensing element within a sensor). Uses the
+    same structure as the parent instrument and may itself carry schema:hasPart, so component hierarchies nest to any
+    depth (instrument > sensor > sensing element ...).
+    """
+
+    cdif_required_fields: ClassVar[tuple[str, ...]] = (
+        "@type",
+        "schema:name",
+    )
+
+    name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(default=None, alias="schema:name")
+    description: Annotated[str | list[str] | None, RdfProperty(SCHEMA.description)] = Field(
+        default=None,
+        alias="schema:description",
+    )
+    alternate_name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.alternateName)] = Field(
+        default=None,
+        alias="schema:alternateName",
+    )
+    identifier: Annotated[Identifier | str | list[Identifier | str] | None, RdfProperty(SCHEMA.identifier)] = Field(
+        default=None,
+        alias="schema:identifier",
+    )
+    additional_type: Annotated[
+        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
+        RdfProperty(SCHEMA.additionalType),
+    ] = Field(
+        default=None,
+        alias="schema:additionalType",
+        description="Component type classification.",
+    )
+    additional_property: Annotated[
+        (
+            AdditionalProperty
+            | AdditionalPropertySpecification
+            | list[AdditionalProperty | AdditionalPropertySpecification]
+            | None
+        ),
+        RdfProperty(SCHEMA.additionalProperty),
+    ] = Field(
+        default=None,
+        alias="schema:additionalProperty",
+    )
+    manufacturer: Annotated[Organization | list[Organization] | None, RdfProperty(SCHEMA.manufacturer)] = Field(
+        default=None,
+        alias="schema:manufacturer",
+    )
+    model: Annotated[ProductModel | list[ProductModel] | None, RdfProperty(SCHEMA.model)] = Field(
+        default=None,
+        alias="schema:model",
+    )
+    has_part: Annotated[
+        (
+            InstrumentComponent
+            | ObjectReference
+            | URIRef
+            | str
+            | list[InstrumentComponent | ObjectReference | URIRef | str]
+            | None
+        ),
+        RdfProperty(SCHEMA.hasPart),
+    ] = Field(
+        default=None,
+        alias="schema:hasPart",
+        description=(
+            "Nested sub-components, for example the sensing elements within a sensor. Each item is an "
+            "InstrumentComponent or an @id reference, so component hierarchies nest to any depth (instrument > "
+            "sensor > s..."
+        ),
+    )
+
+
+class LanguageTaggedValue(CdifBaseModel):
+    """An RDF literal value with a language tag, serialized as a JSON-LD value object."""
+
+    value: str | None = Field(default=None, alias="@value", description="The text content.")
+    language: str | None = Field(default=None, alias="@language", description="BCP 47 language tag (e.g. en, fr, de).")
+
+
+class MeasureComponent(CdifBaseModel):
+    """Role given to a represented variable in the context of a data structure to hold the observed/derived values."""
+
+    rdf_type: ClassVar[Any] = [CDI.MeasureComponent]
+    cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
+
+    identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDIF.identifier)] = Field(
+        default=None,
+        alias="cdif:identifier",
+        description="Identifier for objects requiring short- or long-lasting referencing and management.",
+    )
+    is_defined_by_variable: Annotated[
+        (
+            RepresentedVariable
+            | CdifInstanceVariable
+            | ObjectReference
+            | URIRef
+            | str
+            | list[RepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
+            | None
+        ),
+        RdfProperty(CDIF.isDefinedBy_Variable),
+    ] = Field(
+        default=None,
+        alias="cdif:isDefinedBy_Variable",
+        description=(
+            "The variable this component is a role of -- a RepresentedVariable or an InstanceVariable, inline "
+            "or by @id reference. See the note above $defs."
+        ),
+    )
+    semantic: Annotated[
+        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
+        RdfProperty(CDIF.semantic),
+    ] = Field(
+        default=None,
+        alias="cdif:semantic",
+        description="Qualifies the purpose or use expressed as a paired external controlled vocabulary.",
+    )
+    name: Annotated[str | list[str] | None, RdfProperty(CDIF.name)] = Field(
+        default=None,
+        alias="cdif:name",
+        description=(
+            "Human understandable name (linguistic signifier, word, phrase, or mnemonic). May follow ISO/IEC "
+            "11179-5 naming principles, and have context provided to specify usage."
+        ),
     )
 
 
@@ -1520,6 +1773,59 @@ class Reference(CdifBaseModel):
     )
 
 
+class RoleFiller(CdifBaseModel):
+    """The Person or Organization in this role."""
+
+
+class SentinelValueDomain(CdifBaseModel):
+    """
+    Specification of possible sentinel values used by a variable. Sentinel values are special values used to indicate
+    various invalid conditions for a variable, e.g. below detection, missing value.
+    """
+
+    rdf_type: ClassVar[Any] = [CDIF.SentinelValueDomain]
+    cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
+
+    takes_values_from: Annotated[
+        (
+            EnumerationDomain
+            | ObjectReference
+            | URIRef
+            | str
+            | list[EnumerationDomain | ObjectReference | URIRef | str]
+            | None
+        ),
+        RdfProperty(CDIF.takesValuesFrom),
+    ] = Field(
+        default=None,
+        alias="cdif:takesValuesFrom",
+    )
+    display_label: Annotated[str | list[str] | None, RdfProperty(CDIF.displayLabel)] = Field(
+        default=None,
+        alias="cdif:displayLabel",
+        description=(
+            "A human-readable display label for the object. Supports the use of multiple languages. Repeat for "
+            "labels with different content, for example, labels with differing length limitations."
+        ),
+    )
+    recommended_data_type: Annotated[str | list[str] | None, RdfProperty(CDIF.recommendedDataType)] = Field(
+        default=None,
+        alias="cdif:recommendedDataType",
+        description="The data types that are recommended for use with this domain.",
+    )
+    is_described_by: Annotated[
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        RdfProperty(CDI.isDescribedBy),
+    ] = Field(
+        default=None,
+        alias="cdi:isDescribedBy",
+        description=(
+            "A ValueAndConceptDescription giving the formal description (ranges, patterns, classification "
+            "level, expressions) of the values this domain admits."
+        ),
+    )
+
+
 class SkosConceptLanguageTaggedValue(CdifBaseModel):
     """An RDF literal value with a language tag, serialized as a JSON-LD value object."""
 
@@ -1667,6 +1973,52 @@ class StatisticsCollection(CdifBaseModel):
     )
 
 
+class SubstantiveValueDomain(CdifBaseModel):
+    """
+    Value domain for a substantive conceptual domain. Typically a description and/or enumeration of allowed values of
+    interest.
+    """
+
+    rdf_type: ClassVar[Any] = [CDIF.SubstantiveValueDomain]
+    cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
+
+    takes_values_from: Annotated[
+        (
+            EnumerationDomain
+            | ObjectReference
+            | URIRef
+            | str
+            | list[EnumerationDomain | ObjectReference | URIRef | str]
+            | None
+        ),
+        RdfProperty(CDIF.takesValuesFrom),
+    ] = Field(
+        default=None,
+        alias="cdif:takesValuesFrom",
+    )
+    display_label: Annotated[str | list[str] | None, RdfProperty(CDIF.displayLabel)] = Field(
+        default=None,
+        alias="cdif:displayLabel",
+        description="A human-readable display label for the object.",
+    )
+    recommended_data_type: Annotated[str | list[str] | None, RdfProperty(CDIF.recommendedDataType)] = Field(
+        default=None,
+        alias="cdif:recommendedDataType",
+        description="The data types that are recommended for use with this domain.",
+    )
+    is_described_by: Annotated[
+        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        RdfProperty(CDI.isDescribedBy),
+    ] = Field(
+        default=None,
+        alias="cdi:isDescribedBy",
+        description=(
+            "A ValueAndConceptDescription giving the formal description (ranges, patterns, classification "
+            "level, expressions) of the values this domain admits."
+        ),
+    )
+
+
 class ValueAndConceptDescription(CdifBaseModel):
     """Formal description of a set of values."""
 
@@ -1686,18 +2038,18 @@ class ValueAndConceptDescription(CdifBaseModel):
         alias="cdi:description",
         description="A formal description of the set of values in human-readable language.",
     )
-    format_pattern: Annotated[str | list[str] | None, RdfProperty(CDIF.formatPattern)] = Field(
+    format_pattern: Annotated[str | list[str] | None, RdfProperty(CDI.formatPattern)] = Field(
         default=None,
-        alias="cdif:formatPattern",
+        alias="cdi:formatPattern",
         description=(
             "A pattern for a number as described in Unicode Locale Data Markup Language (LDML) "
             "(http://www.unicode.org/reports/tr35/tr35.html) Part 3: Numbers "
             "(http://www.unicode.org/reports/tr35/tr35-numbers.h..."
         ),
     )
-    logical_expression: Annotated[str | list[str] | None, RdfProperty(CDIF.logicalExpression)] = Field(
+    logical_expression: Annotated[str | list[str] | None, RdfProperty(CDI.logicalExpression)] = Field(
         default=None,
-        alias="cdif:logicalExpression",
+        alias="cdi:logicalExpression",
         description=(
             'A logical expression where the values of "x" making the expression true are the members of the set '
             'of valid values. For example, "(all reals x such that x > 0)" describes the real numbers greater '
@@ -1740,9 +2092,9 @@ class ValueAndConceptDescription(CdifBaseModel):
             "that..."
         ),
     )
-    regular_expression: Annotated[str | list[str] | None, RdfProperty(CDIF.regularExpression)] = Field(
+    regular_expression: Annotated[str | list[str] | None, RdfProperty(CDI.regularExpression)] = Field(
         default=None,
-        alias="cdif:regularExpression",
+        alias="cdi:regularExpression",
         description="A regular expression where strings matching the expression belong to the set of valid values.",
     )
 
@@ -1759,6 +2111,38 @@ class VariableDescriptorComponent(CdifBaseModel):
         "cdif:isDefinedBy_DescriptorVariable",
     )
 
+    identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDIF.identifier)] = Field(
+        default=None,
+        alias="cdif:identifier",
+        description="Identifier for objects requiring short- or long-lasting referencing and management.",
+    )
+    is_defined_by_variable: Annotated[
+        (
+            RepresentedVariable
+            | CdifInstanceVariable
+            | ObjectReference
+            | URIRef
+            | str
+            | list[RepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
+            | None
+        ),
+        RdfProperty(CDIF.isDefinedBy_Variable),
+    ] = Field(
+        default=None,
+        alias="cdif:isDefinedBy_Variable",
+        description=(
+            "The variable this component is a role of -- a RepresentedVariable or an InstanceVariable, inline "
+            "or by @id reference. See the note above $defs."
+        ),
+    )
+    semantic: Annotated[
+        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
+        RdfProperty(CDIF.semantic),
+    ] = Field(
+        default=None,
+        alias="cdif:semantic",
+        description="Qualifies the purpose or use expressed as a paired external controlled vocabulary.",
+    )
     is_defined_by_descriptor_variable: Annotated[
         DescriptorVariable | list[DescriptorVariable] | None,
         RdfProperty(CDIF.isDefinedBy_DescriptorVariable),
@@ -1778,19 +2162,6 @@ class VariableDescriptorComponent(CdifBaseModel):
         default=None,
         alias="cdi:refersTo",
     )
-    identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDIF.identifier)] = Field(
-        default=None,
-        alias="cdif:identifier",
-        description="Identifier for objects requiring short- or long-lasting referencing and management.",
-    )
-    semantic: Annotated[
-        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
-        RdfProperty(CDIF.semantic),
-    ] = Field(
-        default=None,
-        alias="cdif:semantic",
-        description="Qualifies the purpose or use expressed as a paired external controlled vocabulary.",
-    )
 
 
 class VariableValueComponent(CdifBaseModel):
@@ -1808,12 +2179,12 @@ class VariableValueComponent(CdifBaseModel):
     )
     is_defined_by_variable: Annotated[
         (
-            CdifRepresentedVariable
+            RepresentedVariable
             | CdifInstanceVariable
             | ObjectReference
             | URIRef
             | str
-            | list[CdifRepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
+            | list[RepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
             | None
         ),
         RdfProperty(CDIF.isDefinedBy_Variable),
@@ -2152,7 +2523,11 @@ class CdifProvActivity(CdifBaseModel):
     action_status: Annotated[str | list[str] | None, RdfProperty(SCHEMA.actionStatus)] = Field(
         default=None,
         alias="schema:actionStatus",
-        description="Status of this activity",
+        description=(
+            "Status of this activity. Written as the CDIF CURIE (schema:CompletedActionStatus) or the full "
+            "schema.org IRI (http:// or https://schema.org/CompletedActionStatus); the schema.org validator "
+            "rejects..."
+        ),
     )
     start_time: Annotated[str | list[str] | None, RdfProperty(SCHEMA.startTime)] = Field(
         default=None,
@@ -2534,59 +2909,6 @@ class DataStructure(CdifBaseModel):
     )
 
 
-class DataStructureComponent(CdifBaseModel):
-    """Role given to a represented variable in the context of a data structure."""
-
-    rdf_type: ClassVar[Any] = [CDI.DataStructureComponent]
-    cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
-
-    identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDIF.identifier)] = Field(
-        default=None,
-        alias="cdif:identifier",
-        description="Identifier for objects requiring short- or long-lasting referencing and management.",
-    )
-    is_defined_by_variable: Annotated[
-        (
-            CdifRepresentedVariable
-            | CdifInstanceVariable
-            | ObjectReference
-            | URIRef
-            | str
-            | list[CdifRepresentedVariable | CdifInstanceVariable | ObjectReference | URIRef | str]
-            | None
-        ),
-        RdfProperty(CDIF.isDefinedBy_Variable),
-    ] = Field(
-        default=None,
-        alias="cdif:isDefinedBy_Variable",
-        description=(
-            "The variable this component is a role of -- a RepresentedVariable or an InstanceVariable, inline "
-            "or by @id reference. See the note above $defs."
-        ),
-    )
-    semantic: Annotated[
-        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
-        RdfProperty(CDIF.semantic),
-    ] = Field(
-        default=None,
-        alias="cdif:semantic",
-        description="Qualifies the purpose or use expressed as a paired external controlled vocabulary.",
-    )
-    identifier_alt: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDI.identifier)] = Field(
-        default=None,
-        alias="cdi:identifier",
-        description="Identifier for objects requiring short- or long-lasting referencing and management.",
-    )
-    semantic_alt: Annotated[
-        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
-        RdfProperty(CDI.semantic),
-    ] = Field(
-        default=None,
-        alias="cdi:semantic",
-        description="Qualifies the purpose or use expressed as a paired external controlled vocabulary.",
-    )
-
-
 class DescriptorValueDomain(CdifBaseModel):
     """
     A cdi:DescriptorValueDomain enumerating the codes that can appear in the descriptor column, each paired (via
@@ -2617,7 +2939,10 @@ class DescriptorVariable(CdifBaseModel):
     Variable that provides codes for variable identification in the context of a data structure. Descriptor Variables
     hold values which reference the logical variables in the data set, indicating which one the associated value in
     the corresponding Reference Variable is a measure/value for. Descriptor Variables are presentational variables
-    found only in Long Data Sets.
+    found only in Long Data Sets. EA models this as its own association (connector 345) rather than a formal
+    redefinition of the inherited isDefinedBy (connector 429), but CDIF treats it as a redefinition: the variable a
+    VariableDescriptorComponent is a role of IS its DescriptorVariable, so the inherited property is disallowed below
+    rather than left available.
     """
 
     rdf_type: ClassVar[Any] = [CDI.DescriptorVariable]
@@ -3222,6 +3547,17 @@ class Place(CdifBaseModel):
     )
 
 
+class ProductModel(CdifBaseModel):
+    rdf_type: ClassVar[Any] = [SCHEMA.ProductModel]
+    cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
+
+    name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(default=None, alias="schema:name")
+    identifier: Annotated[Identifier | str | list[Identifier | str] | None, RdfProperty(SCHEMA.identifier)] = Field(
+        default=None,
+        alias="schema:identifier",
+    )
+
+
 class ProperInterval(CdifBaseModel):
     """
     a w3c time proper interval with bounds that are named time ordinal eras with identifier, e.g. geologic age. This
@@ -3360,10 +3696,10 @@ class RepresentedVariable(CdifBaseModel):
 
     described_unit_of_measure: Annotated[
         CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
-        RdfProperty(CDI.describedUnitOfMeasure),
+        RdfProperty(CDIF.describedUnitOfMeasure),
     ] = Field(
         default=None,
-        alias="cdi:describedUnitOfMeasure",
+        alias="cdif:describedUnitOfMeasure",
         description=(
             "The unit in which the data values are measured (kg, pound, euro), expressed as a value from a "
             "controlled system of entries (i.e., QDT). Supports the provision of an identifier for the entry in "
@@ -3372,10 +3708,10 @@ class RepresentedVariable(CdifBaseModel):
     )
     has_intended_data_type: Annotated[
         CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
-        RdfProperty(CDI.hasIntendedDataType),
+        RdfProperty(CDIF.hasIntendedDataType),
     ] = Field(
         default=None,
-        alias="cdi:hasIntendedDataType",
+        alias="cdif:hasIntendedDataType",
         description=(
             "The data type intended to be used by this variable. Supports the optional use of an external "
             "controlled vocabulary."
@@ -3440,10 +3776,10 @@ class RepresentedVariable(CdifBaseModel):
     )
     unit_of_measure_kind: Annotated[
         CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
-        RdfProperty(CDI.unitOfMeasureKind),
+        RdfProperty(CDIF.unitOfMeasureKind),
     ] = Field(
         default=None,
-        alias="cdi:unitOfMeasureKind",
+        alias="cdif:unitOfMeasureKind",
         description=(
             "Kind of unit of measure, so that it may be prone to translation to equivalent UOMs. Example values "
             'include "acceleration," "temperature," "salinity", etc. This description exists at the '
@@ -3467,18 +3803,18 @@ class RepresentedVariable(CdifBaseModel):
             "labels with different content, for example, labels with differing length limitations."
         ),
     )
-    external_definition: Annotated[Reference | list[Reference] | None, RdfProperty(CDI.externalDefinition)] = Field(
+    external_definition: Annotated[Reference | list[Reference] | None, RdfProperty(CDIF.externalDefinition)] = Field(
         default=None,
-        alias="cdi:externalDefinition",
+        alias="cdif:externalDefinition",
         description=(
             "A reference to an external definition of a concept (that is, a concept which is described outside "
             "the content of the DDI-CDI metadata description). An example is a SKOS concept. The definition "
             "prop..."
         ),
     )
-    identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDI.identifier)] = Field(
+    identifier: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDIF.identifier)] = Field(
         default=None,
-        alias="cdi:identifier",
+        alias="cdif:identifier",
         description="Identifier for objects requiring short- or long-lasting referencing and management.",
     )
     name: Annotated[str | list[str] | None, RdfProperty(CDIF.name)] = Field(
@@ -3495,6 +3831,56 @@ class RepresentedVariable(CdifBaseModel):
     ] = Field(
         default=None,
         alias="cdif:uses_Concept",
+        description="Specifies the concept(s) that this variable expresses or aligns with.",
+    )
+    described_unit_of_measure_alt: Annotated[
+        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
+        RdfProperty(CDI.describedUnitOfMeasure),
+    ] = Field(
+        default=None,
+        alias="cdi:describedUnitOfMeasure",
+        description=(
+            "The unit in which the data values are measured (kg, pound, euro), expressed as a value from a "
+            "controlled system of entries (i.e., QDT). Supports the provision of an identifier for the entry in "
+            "the..."
+        ),
+    )
+    has_intended_data_type_alt: Annotated[
+        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
+        RdfProperty(CDI.hasIntendedDataType),
+    ] = Field(
+        default=None,
+        alias="cdi:hasIntendedDataType",
+        description=(
+            "The data type intended to be used by this variable. Supports the optional use of an external "
+            "controlled vocabulary."
+        ),
+    )
+    unit_of_measure_kind_alt: Annotated[
+        CdifConceptOrTermOrString | list[CdifConceptOrTermOrString] | None,
+        RdfProperty(CDI.unitOfMeasureKind),
+    ] = Field(
+        default=None,
+        alias="cdi:unitOfMeasureKind",
+        description=(
+            "Kind of unit of measure, so that it may be prone to translation to equivalent UOMs. Example values "
+            'include "acceleration," "temperature," "salinity", etc. This description exists at the '
+            "conceptual..."
+        ),
+    )
+    external_definition_alt: Annotated[Reference | list[Reference] | None, RdfProperty(CDI.externalDefinition)] = Field(
+        default=None,
+        alias="cdi:externalDefinition",
+        description=(
+            "A reference to an external definition of a concept (that is, a concept which is described outside "
+            "the content of the DDI-CDI metadata description). An example is a SKOS concept. The definition "
+            "prop..."
+        ),
+    )
+    identifier_alt: Annotated[Identifier | list[Identifier] | None, RdfProperty(CDI.identifier)] = Field(
+        default=None,
+        alias="cdi:identifier",
+        description="Identifier for objects requiring short- or long-lasting referencing and management.",
     )
 
 
@@ -3533,121 +3919,6 @@ class Role(CdifBaseModel):
     ] = Field(
         default=None,
         alias="schema:contributor",
-    )
-
-
-class SentinelValueDomain(CdifBaseModel):
-    """
-    Specification of possible sentinel values used by a variable. Sentinel values are special values used to indicate
-    various invalid conditions for a variable, e.g. below detection, missing value.
-    """
-
-    rdf_type: ClassVar[Any] = [CDIF.SentinelValueDomain]
-    cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
-
-    takes_values_from: Annotated[
-        (
-            EnumerationDomain
-            | ObjectReference
-            | URIRef
-            | str
-            | list[EnumerationDomain | ObjectReference | URIRef | str]
-            | None
-        ),
-        RdfProperty(CDIF.takesValuesFrom),
-    ] = Field(
-        default=None,
-        alias="cdif:takesValuesFrom",
-    )
-    display_label: Annotated[str | list[str] | None, RdfProperty(CDIF.displayLabel)] = Field(
-        default=None,
-        alias="cdif:displayLabel",
-        description=(
-            "A human-readable display label for the object. Supports the use of multiple languages. Repeat for "
-            "labels with different content, for example, labels with differing length limitations."
-        ),
-    )
-    recommended_data_type: Annotated[
-        XsdDataType | str | list[XsdDataType | str] | None,
-        RdfProperty(CDIF.recommendedDataType),
-    ] = Field(
-        default=None,
-        alias="cdif:recommendedDataType",
-        description="The data types that are recommended for use with this domain.",
-    )
-    is_described_by: Annotated[
-        (
-            ValueAndConceptDescription
-            | ObjectReference
-            | URIRef
-            | str
-            | list[ValueAndConceptDescription | ObjectReference | URIRef | str]
-            | None
-        ),
-        RdfProperty(CDI.isDescribedBy),
-    ] = Field(
-        default=None,
-        alias="cdi:isDescribedBy",
-        description=(
-            "A ValueAndConceptDescription giving the formal description (ranges, patterns, classification "
-            "level, expressions) of the values this domain admits."
-        ),
-    )
-
-
-class SubstantiveValueDomain(CdifBaseModel):
-    """
-    Value domain for a substantive conceptual domain. Typically a description and/or enumeration of allowed values of
-    interest.
-    """
-
-    rdf_type: ClassVar[Any] = [CDIF.SubstantiveValueDomain]
-    cdif_required_fields: ClassVar[tuple[str, ...]] = ("@type",)
-
-    takes_values_from: Annotated[
-        (
-            EnumerationDomain
-            | ObjectReference
-            | URIRef
-            | str
-            | list[EnumerationDomain | ObjectReference | URIRef | str]
-            | None
-        ),
-        RdfProperty(CDIF.takesValuesFrom),
-    ] = Field(
-        default=None,
-        alias="cdif:takesValuesFrom",
-    )
-    display_label: Annotated[str | list[str] | None, RdfProperty(CDIF.displayLabel)] = Field(
-        default=None,
-        alias="cdif:displayLabel",
-        description="A human-readable display label for the object.",
-    )
-    recommended_data_type: Annotated[
-        XsdDataType | str | list[XsdDataType | str] | None,
-        RdfProperty(CDIF.recommendedDataType),
-    ] = Field(
-        default=None,
-        alias="cdif:recommendedDataType",
-        description="The data types that are recommended for use with this domain.",
-    )
-    is_described_by: Annotated[
-        (
-            ValueAndConceptDescription
-            | ObjectReference
-            | URIRef
-            | str
-            | list[ValueAndConceptDescription | ObjectReference | URIRef | str]
-            | None
-        ),
-        RdfProperty(CDI.isDescribedBy),
-    ] = Field(
-        default=None,
-        alias="cdi:isDescribedBy",
-        description=(
-            "A ValueAndConceptDescription giving the formal description (ranges, patterns, classification "
-            "level, expressions) of the values this domain admits."
-        ),
     )
 
 
@@ -3977,6 +4248,7 @@ CdifPhysicalMapping.model_rebuild()
 CdifRepresentedVariable.model_rebuild()
 Concept.model_rebuild()
 Contributor.model_rebuild()
+DataStructureComponent.model_rebuild()
 DefinedTerm.model_rebuild()
 DimensionComponent.model_rebuild()
 ForeignKey.model_rebuild()
@@ -3984,6 +4256,7 @@ HowTo.model_rebuild()
 HowToStep.model_rebuild()
 Identifier.model_rebuild()
 IdentifierComponent.model_rebuild()
+InstrumentComponent.model_rebuild()
 LanguageTaggedValue.model_rebuild()
 MeasureComponent.model_rebuild()
 ObjectReference.model_rebuild()
@@ -3991,9 +4264,12 @@ Organization.model_rebuild()
 Person.model_rebuild()
 PrimaryKey.model_rebuild()
 Reference.model_rebuild()
+RoleFiller.model_rebuild()
+SentinelValueDomain.model_rebuild()
 SkosConceptLanguageTaggedValue.model_rebuild()
 Statistics.model_rebuild()
 StatisticsCollection.model_rebuild()
+SubstantiveValueDomain.model_rebuild()
 ValueAndConceptDescription.model_rebuild()
 VariableDescriptorComponent.model_rebuild()
 VariableValueComponent.model_rebuild()
@@ -4010,7 +4286,6 @@ CreativeWorkRef.model_rebuild()
 DataCatalog.model_rebuild()
 DataDownload.model_rebuild()
 DataStructure.model_rebuild()
-DataStructureComponent.model_rebuild()
 DescriptorValueDomain.model_rebuild()
 DescriptorVariable.model_rebuild()
 DimensionalDataStructure.model_rebuild()
@@ -4027,6 +4302,7 @@ ManifestPart.model_rebuild()
 MonetaryGrant.model_rebuild()
 PartNode.model_rebuild()
 Place.model_rebuild()
+ProductModel.model_rebuild()
 ProperInterval.model_rebuild()
 PropertyValue.model_rebuild()
 PropertyValueSpecification.model_rebuild()
@@ -4034,8 +4310,6 @@ QualityMeasurement.model_rebuild()
 QuantitativeValue.model_rebuild()
 RepresentedVariable.model_rebuild()
 Role.model_rebuild()
-SentinelValueDomain.model_rebuild()
-SubstantiveValueDomain.model_rebuild()
 Thing.model_rebuild()
 TimePosition.model_rebuild()
 UnitType.model_rebuild()
@@ -4089,6 +4363,7 @@ __all__ = [
     "Identifier",
     "IdentifierComponent",
     "Instant",
+    "InstrumentComponent",
     "IsStructuredByProperty",
     "LanguageTaggedValue",
     "LinkRole",
@@ -4102,6 +4377,7 @@ __all__ = [
     "Person",
     "Place",
     "PrimaryKey",
+    "ProductModel",
     "ProperInterval",
     "PropertyValue",
     "PropertyValueSpecification",
@@ -4110,6 +4386,7 @@ __all__ = [
     "Reference",
     "RepresentedVariable",
     "Role",
+    "RoleFiller",
     "SentinelValueDomain",
     "SkosConceptLanguageTaggedValue",
     "Statistics",

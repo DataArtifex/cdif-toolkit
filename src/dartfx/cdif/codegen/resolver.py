@@ -177,11 +177,15 @@ def _extract_rdf_types_from_schema(schema: dict[str, Any]) -> list[str]:
     return found
 
 
-def _collect_merged_properties(schema: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], list[str], list[list[str]]]:
+def _collect_merged_properties(
+    schema: dict[str, Any],
+    defs: dict[str, dict[str, Any]] | None = None,
+) -> tuple[dict[str, dict[str, Any]], list[str], list[list[str]]]:
     """Collect properties, required field names, and conditional anyOf required groups."""
     properties: dict[str, dict[str, Any]] = {}
     required: list[str] = []
     any_of_required: list[list[str]] = []
+    visited_refs: set[str] = set()
 
     def _merge_prop(name: str, prop_schema: dict[str, Any]) -> None:
         if name not in properties:
@@ -201,6 +205,11 @@ def _collect_merged_properties(schema: dict[str, Any]) -> tuple[dict[str, dict[s
     def _walk(node: Any) -> None:
         if not isinstance(node, dict):
             return
+        if isinstance(node.get("$ref"), str) and defs is not None:
+            ref_name = node["$ref"].rsplit("/", 1)[-1]
+            if ref_name in defs and ref_name not in visited_refs:
+                visited_refs.add(ref_name)
+                _walk(defs[ref_name])
         props = node.get("properties")
         if isinstance(props, dict):
             for k, v in props.items():
@@ -247,6 +256,7 @@ class _SchemaResolver:
         self.common_classes: dict[str, ClassIR] = {}
         self.common_prefix_vars: set[str] = {"SCHEMA", "RDF"}
         self.common_extra_imports: set[str] = set()
+        self.raw_defs: dict[str, dict[str, Any]] = {}
         self.known_def_names: set[str] = set()
         self.inline_schemas: dict[str, dict[str, Any]] = {}
         self.inline_rdf_types: dict[str, list[str]] = {}
@@ -262,9 +272,16 @@ class _SchemaResolver:
     def _build_vocabularies_module(self) -> ModuleIR:
         enums: list[EnumIR] = []
 
-        # 1. XsdDataType from complete or datadescription schema
-        complete = self.artifacts.schemas.get("complete", {})
-        xsd_enum = complete.get("$defs", {}).get("xsdDataType", {}).get("enum", [])
+        # 1. XsdDataType from complete, data_description, or any other profile schema
+        xsd_enum: list[Any] = []
+        search_order = list(
+            dict.fromkeys(["complete", "data_description", "data_structure", *self.artifacts.schemas.keys()])
+        )
+        for schema_key in search_order:
+            candidate = self.artifacts.schemas.get(schema_key, {}).get("$defs", {}).get("xsdDataType", {}).get("enum")
+            if isinstance(candidate, list) and candidate:
+                xsd_enum = candidate
+                break
         if xsd_enum:
             used: set[str] = set()
             values = [(_sanitize_enum_member(v, used), str(v)) for v in xsd_enum]
@@ -441,7 +458,7 @@ class _SchemaResolver:
             # Merge properties into existing inline schema (e.g. DataDownload enriched by datadescription/manifest)
             existing = self.inline_schemas[class_name]
             merged_props = dict(existing.get("properties", {}))
-            p_props, _, _ = _collect_merged_properties(schema)
+            p_props, _, _ = _collect_merged_properties(schema, defs=self.raw_defs)
             for pk, pv in p_props.items():
                 if pk not in merged_props:
                     merged_props[pk] = pv
@@ -547,7 +564,7 @@ class _SchemaResolver:
         override_rdf_types: list[str] | None = None,
         strict_object_ref: bool = False,
     ) -> ClassIR:
-        props, required, any_of_required = _collect_merged_properties(schema)
+        props, required, any_of_required = _collect_merged_properties(schema, defs=self.raw_defs)
         rdf_type_curies = (
             override_rdf_types if override_rdf_types is not None else _extract_rdf_types_from_schema(schema)
         )

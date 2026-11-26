@@ -52,3 +52,17 @@ def test_generate_all_to_tmp_dir(tmp_path: Path) -> None:
     generate_all(cdif_root=cdif_root, output_dir=tmp_path)
     second_pass = {p.name: p.read_text(encoding="utf-8") for p in written}
     assert first_pass == second_pass
+
+
+def test_codegen_preserves_xsd_datatype_and_allof_ref_fields() -> None:
+    cdif_root = _require_cdif_root()
+    artifacts = load_artifacts(cdif_root)
+    modules = {m.rel_path: m for m in resolve_modules(artifacts)}
+
+    vocab_enums = {e.name: e for e in modules["vocabularies.py"].enums}
+    assert "XsdDataType" in vocab_enums
+
+    common_classes = {c.name: c for c in modules["common.py"].classes}
+    for comp_name in ("AttributeComponent", "MeasureComponent"):
+        field_names = {f.python_name for f in common_classes[comp_name].fields}
+        assert {"identifier", "is_defined_by_variable", "semantic"} <= field_names

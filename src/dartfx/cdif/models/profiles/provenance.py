@@ -20,6 +20,7 @@ from dartfx.cdif.models.common import (
     ObjectReference,
     Organization,
     Person,
+    RoleFiller,
     ThingValue,
 )
 from dartfx.cdif.models.profiles.core import CdifCoreDataset
@@ -78,5 +79,6 @@ __all__ = [
     "ObjectReference",
     "Organization",
     "Person",
+    "RoleFiller",
     "ThingValue",
 ]

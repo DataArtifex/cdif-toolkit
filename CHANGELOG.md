@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Fixed `dartfx.cdif.codegen.resolver` to fall back to `data_description` (and other schemas) for `XsdDataType` when `CDIFCompleteSchema.json` omits it, and to dereference `#/$defs/...` inside `allOf` during property merging (preserving `identifier`, `is_defined_by_variable`, and `semantic` on DDI-CDI component models); synced generated models with upstream `git-cdif` schemas.
 - Added CDIF `2.0` profile URI support (`https://w3id.org/cdif/*/2.0`) across `PROFILE_SPECS`, `ProfileRegistry`, and generated profile `cdif_profile_uri` attributes while retaining `1.1` and `1.0` as aliases (#4).
 - Fixed `ProfileRegistry.detect()` to honor explicit `schema:subjectOf.dcterms:conformsTo` declarations without appending heuristic guesses, and aligned fallback heuristics with `detect_conformance.py` (#4).
 - Updated `CdifBaseModel.validate_conformance()` to validate against the requirements of the profiles declared in `dcterms:conformsTo` rather than the Python container class (avoiding false `Missing required field: schema:variableMeasured` on `CdifCompleteDataset` holding `discovery` + `provenance`) (#4).
