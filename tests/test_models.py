@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from rdflib import RDF, Graph
+from rdflib import RDF, BNode, Graph
 
 from dartfx.cdif import (
     CdifActivityType,
@@ -21,14 +21,22 @@ from dartfx.cdif import (
     load_cdif,
 )
 from dartfx.cdif.models.common import (
+    AttributeComponent,
     CatalogRecord,
     CdifInstanceVariable,
     CdifProvActivity,
+    Concept,
     DataDownload,
+    DataStructure,
+    DefinedTerm,
     Identifier,
     ManifestPart,
+    MeasureComponent,
     ObjectReference,
+    Organization,
     Person,
+    Role,
+    WebAPI,
 )
 from dartfx.cdif.namespaces import CDIF, PROV, SCHEMA, SKOS
 
@@ -218,3 +226,125 @@ def test_registry_lookup() -> None:
     assert get_profile("https://w3id.org/cdif/discovery/1.0").model_class is CdifDiscoveryDataset
     assert get_profile("datadescription").model_class is CdifDataDescriptionDataset
     assert get_profile("data_structure").model_class is None
+
+
+def test_union_discrimination_organization_and_blank_node_rdf() -> None:
+    """Regression test for issue #1: Organization in agent unions and blank-node RDF serialization."""
+    ctx = {
+        "schema": "http://schema.org/",
+        "dcterms": "http://purl.org/dc/terms/",
+        "prov": "http://www.w3.org/ns/prov#",
+    }
+    base = {
+        "@context": ctx,
+        "@id": "https://example.org/ds/1",
+        "@type": ["schema:Dataset"],
+        "schema:name": "x",
+    }
+    m = CdifCoreDataset.from_jsonld(
+        {
+            **base,
+            "schema:publisher": {"@type": "schema:Organization", "schema:name": "Example Org"},
+        }
+    )
+    assert isinstance(m.publisher, Organization)
+    assert m.publisher.name == "Example Org"
+
+    # RDF serialization uses schema:Organization and a deterministic blank node (no urn:uuid)
+    ttl1 = m.to_rdf("turtle")
+    ttl2 = m.to_rdf("turtle")
+    assert ttl1 == ttl2
+    assert "urn:uuid:" not in ttl1
+
+    g = Graph()
+    g.parse(data=ttl1, format="turtle")
+    pub_nodes = list(g.objects(None, SCHEMA.publisher))
+    assert len(pub_nodes) == 1
+    assert isinstance(pub_nodes[0], BNode)
+    assert (pub_nodes[0], RDF.type, SCHEMA.Organization) in g
+    assert (pub_nodes[0], RDF.type, SCHEMA.Person) not in g
+
+    # Blank-node round-trip from RDF preserves fields and leaves id=None
+    restored = CdifCoreDataset.from_rdf(ttl1, format="turtle")
+    assert isinstance(restored.publisher, Organization)
+    assert restored.publisher.name == "Example Org"
+    assert restored.publisher.id is None
+
+
+def test_union_discrimination_across_typed_nodes() -> None:
+    """Typed unions resolve by @type across agents, roles, distributions, terms, and references."""
+    payload = {
+        "@id": "https://example.org/ds/2",
+        "@type": ["schema:Dataset"],
+        "schema:name": "Multi-union Dataset",
+        "schema:creator": [
+            {"@type": "schema:Person", "schema:name": "Ada"},
+            {"@type": "schema:Organization", "schema:name": "Org CURIE"},
+            {"@type": "https://schema.org/Organization", "schema:name": "Org HTTPS"},
+            {"@type": "Organization", "schema:name": "Org Bare"},
+            {"@id": "https://example.org/agents/ref1"},
+        ],
+        "schema:contributor": [
+            {
+                "@type": "schema:Role",
+                "schema:roleName": "curator",
+                "schema:contributor": {"@type": "schema:Organization", "schema:name": "Nested Org"},
+            }
+        ],
+        "schema:distribution": [
+            {"@type": "schema:WebAPI", "schema:name": "SPARQL Endpoint"},
+            {"@type": "schema:DataDownload", "schema:contentUrl": "https://example.org/data.csv"},
+            {"@type": "cr:FileObject", "schema:name": "Open-world Fallback"},
+        ],
+        "schema:keywords": [
+            {"@type": "skos:Concept", "skos:prefLabel": "Oceanography"},
+            {"@type": "schema:DefinedTerm", "schema:name": "Salinity"},
+            "plain keyword",
+        ],
+    }
+
+    ds = CdifCoreDataset.from_jsonld(payload)
+    assert isinstance(ds.creator, list)
+    assert isinstance(ds.creator[0], Person)
+    assert isinstance(ds.creator[1], Organization)
+    assert isinstance(ds.creator[2], Organization)
+    assert isinstance(ds.creator[3], Organization)
+    assert isinstance(ds.creator[4], ObjectReference)
+    assert ds.creator[4].id == "https://example.org/agents/ref1"
+
+    assert isinstance(ds.contributor, list)
+    assert isinstance(ds.contributor[0], Role)
+    assert isinstance(ds.contributor[0].contributor, Organization)
+    assert ds.contributor[0].contributor.name == "Nested Org"
+
+    assert isinstance(ds.distribution, list)
+    assert isinstance(ds.distribution[0], WebAPI)
+    assert isinstance(ds.distribution[1], DataDownload)
+    # Unknown @type falls back gracefully without ValidationError
+    assert isinstance(ds.distribution[2], DataDownload)
+
+    assert isinstance(ds.keywords, list)
+    assert isinstance(ds.keywords[0], Concept)
+    assert isinstance(ds.keywords[1], DefinedTerm)
+    assert ds.keywords[2] == "plain keyword"
+
+
+def test_union_discrimination_specific_component_and_explicit_bnode() -> None:
+    """Multi-typed nodes prefer the more specific subclass; explicit _:bnode IDs become BNodes."""
+    ds = DataStructure.from_jsonld(
+        {
+            "@id": "_:ds1",
+            "@type": ["cdi:DataStructure"],
+            "cdi:has_DataStructureComponent": [
+                {"@type": ["cdi:DataStructureComponent", "cdi:MeasureComponent"]},
+                {"@type": "cdi:AttributeComponent"},
+            ],
+        }
+    )
+    assert isinstance(ds.has_data_structure_component, list)
+    assert isinstance(ds.has_data_structure_component[0], MeasureComponent)
+    assert isinstance(ds.has_data_structure_component[1], AttributeComponent)
+
+    dd = DataDownload.from_jsonld({"@id": "_:dist1", "@type": ["schema:DataDownload"]})
+    g = dd.to_rdf_graph()
+    assert (BNode("dist1"), RDF.type, SCHEMA.DataDownload) in g

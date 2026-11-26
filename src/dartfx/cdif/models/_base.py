@@ -2,17 +2,213 @@
 
 from __future__ import annotations
 
+import functools
 import json
+import types
 from collections.abc import Sequence
-from typing import Any, ClassVar, Self, cast
+from typing import Annotated, Any, ClassVar, Self, TypeAliasType, Union, cast, get_args, get_origin
 
 from pydantic import ConfigDict, Field, model_validator
 from rdflib import DCAT, RDF, BNode, Graph, URIRef
 
-from dartfx.cdif.namespaces import CDIF_PREFIXES, SCHEMA
+from dartfx.cdif.namespaces import CDI, CDIF_PREFIXES, SCHEMA, expand_curie
 from dartfx.rdf.pydantic import RdfBaseModel
+from dartfx.rdf.pydantic._base import DefaultUriGenerator, RdfUriGenerator
 
 _CATALOG_RECORD_TOKENS = frozenset({"dcat:CatalogRecord", str(DCAT.CatalogRecord)})
+_GENERIC_RDF_TYPE_URIS = frozenset(
+    {
+        str(SCHEMA.Thing),
+        str(CDI.DataStructure),
+        str(CDI.DataStructureComponent),
+    }
+)
+_SCHEMA_HTTPS_PREFIX = "https://schema.org/"
+_SCHEMA_HTTP_PREFIX = "http://schema.org/"
+
+
+def _normalize_type_uri(uri: str) -> str:
+    """Normalize equivalent RDF type URIs (e.g. ``https://schema.org/`` -> ``http://schema.org/``)."""
+    if uri.startswith(_SCHEMA_HTTPS_PREFIX):
+        return _SCHEMA_HTTP_PREFIX + uri[len(_SCHEMA_HTTPS_PREFIX) :]
+    return uri
+
+
+def _uri_local_name(uri: str) -> str:
+    """Extract the local name after the final ``#`` or ``/`` of a URI."""
+    return uri.rsplit("#", 1)[-1].rsplit("/", 1)[-1]
+
+
+def _extract_type_tokens(raw_type: Any) -> tuple[set[str], set[str]]:
+    """Expand a JSON-LD ``@type`` value into ``(normalized_uris, bare_local_names)``."""
+    tokens = raw_type if isinstance(raw_type, list) else ([raw_type] if isinstance(raw_type, str) else [])
+    uris: set[str] = set()
+    bare_names: set[str] = set()
+    for tok in tokens:
+        if not isinstance(tok, str) or not tok:
+            continue
+        if ":" in tok:
+            uris.add(_normalize_type_uri(str(expand_curie(tok))))
+        else:
+            bare_names.add(tok)
+    return uris, bare_names
+
+
+@functools.cache
+def _model_rdf_type_info(model_cls: type[CdifBaseModel]) -> tuple[frozenset[str], frozenset[str]]:
+    """Return ``(normalized_type_uris, local_names)`` declared on ``model_cls.rdf_type``."""
+    raw = model_cls.rdf_type
+    if raw is None:
+        return frozenset(), frozenset()
+    seq = list(raw) if isinstance(raw, (list, tuple, set)) else [raw]
+    uris = frozenset(_normalize_type_uri(str(t)) for t in seq)
+    locals_set = frozenset(_uri_local_name(u) for u in uris)
+    return uris, locals_set
+
+
+@functools.cache
+def _model_field_keys(model_cls: type[CdifBaseModel]) -> frozenset[str]:
+    """Return the set of declared field names and JSON-LD aliases for ``model_cls``."""
+    keys: set[str] = set()
+    for fname, finfo in model_cls.model_fields.items():
+        if fname in {"id", "rdf_types_jsonld", "jsonld_context", "rdf_uri_generator"}:
+            continue
+        keys.add(fname)
+        if finfo.alias:
+            keys.add(finfo.alias)
+    return frozenset(keys)
+
+
+def _extract_candidate_models(annotation: Any) -> list[type[CdifBaseModel]]:
+    """Collect distinct ``CdifBaseModel`` subclasses referenced in a field type annotation."""
+    found: list[type[CdifBaseModel]] = []
+
+    def _walk(ann: Any) -> None:
+        if isinstance(ann, TypeAliasType):
+            _walk(ann.__value__)
+            return
+        origin = get_origin(ann)
+        if origin is Annotated:
+            args = get_args(ann)
+            if args:
+                _walk(args[0])
+            return
+        if origin in (Union, types.UnionType, list):
+            for arg in get_args(ann):
+                _walk(arg)
+            return
+        if isinstance(ann, type) and issubclass(ann, CdifBaseModel):
+            if ann not in found:
+                found.append(ann)
+
+    _walk(annotation)
+    return found
+
+
+@functools.cache
+def _field_union_candidates(cls: type[CdifBaseModel]) -> dict[str, list[type[CdifBaseModel]]]:
+    """Map field names and JSON-LD aliases to candidate model lists for multi-model union fields."""
+    mapping: dict[str, list[type[CdifBaseModel]]] = {}
+    for fname, finfo in cls.model_fields.items():
+        candidates = _extract_candidate_models(finfo.annotation)
+        if len(candidates) > 1:
+            mapping[fname] = candidates
+            if finfo.alias:
+                mapping[finfo.alias] = candidates
+    return mapping
+
+
+def _select_model_for_dict(
+    item: dict[str, Any],
+    candidates: list[type[CdifBaseModel]],
+) -> type[CdifBaseModel] | None:
+    """Choose the best-matching ``CdifBaseModel`` subclass for a JSON-LD dict in a union."""
+    # Pure @id reference (no @type or other properties) -> prefer ObjectReference
+    if "@id" in item and set(item.keys()) <= {"@id"}:
+        for candidate in candidates:
+            if candidate.cdif_forbid_extra and candidate.rdf_type is None:
+                return candidate
+        return None
+
+    raw_type = item.get("@type")
+    if raw_type is None:
+        return None
+
+    node_uris, bare_names = _extract_type_tokens(raw_type)
+    if not node_uris and not bare_names:
+        return None
+
+    item_keys = set(item.keys()) - {"@id", "@type", "@context"}
+    best_model: type[CdifBaseModel] | None = None
+    best_score: tuple[int, int, int, int, int, int, int] | None = None
+
+    for idx, candidate in enumerate(candidates):
+        model_uris, model_locals = _model_rdf_type_info(candidate)
+        if not model_uris:
+            continue
+
+        exact_matches = len(model_uris & node_uris)
+        bare_matches = len(model_locals & bare_names) if exact_matches == 0 else 0
+        if exact_matches == 0 and bare_matches == 0:
+            continue
+
+        is_subset = 1 if (exact_matches > 0 and model_uris.issubset(node_uris)) else 0
+        is_specific = 0 if model_uris <= _GENERIC_RDF_TYPE_URIS else 1
+        field_overlap = len(item_keys & _model_field_keys(candidate))
+        score = (
+            1 if exact_matches > 0 else 0,
+            is_subset,
+            exact_matches,
+            bare_matches,
+            is_specific,
+            field_overlap,
+            -idx,
+        )
+        if best_score is None or score > best_score:
+            best_score = score
+            best_model = candidate
+
+    return best_model
+
+
+class _CdifUriGenerator:
+    """URI generator for CDIF models that preserves blank nodes instead of minting random UUIDs.
+
+    * Explicit ``_:...`` identifiers become deterministic :class:`rdflib.BNode` instances.
+    * Missing identifiers (``id is None``) become anonymous :class:`rdflib.BNode` instances.
+    * All other identifiers delegate to :class:`DefaultUriGenerator` with ``auto_uuid=False``.
+    """
+
+    def __init__(self) -> None:
+        self._fallback = DefaultUriGenerator(auto_uuid=False)
+
+    def __call__(
+        self,
+        model: RdfBaseModel,
+        *,
+        base_uri: str | None = None,
+    ) -> URIRef | BNode:
+        if model.rdf_id_field:
+            value = getattr(model, model.rdf_id_field, None)
+            if isinstance(value, str) and value.startswith("_:"):
+                return BNode(value[2:]) if len(value) > 2 else BNode()
+        return self._fallback(model, base_uri=base_uri)
+
+
+class _BNodeGraphView:
+    """Read-only proxy mapping a sentinel ``URIRef`` back to a ``BNode`` in an ``rdflib.Graph``."""
+
+    def __init__(self, graph: Graph, bnode: BNode, sentinel: URIRef) -> None:
+        self._graph = graph
+        self._bnode = bnode
+        self._sentinel = sentinel
+
+    def objects(self, subject: Any = None, predicate: Any = None, unique: bool = False) -> Any:
+        actual_subject = self._bnode if subject == self._sentinel else subject
+        return self._graph.objects(actual_subject, predicate, unique=unique)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._graph, name)
 
 
 def _compact_curie(uri: str | URIRef) -> str:
@@ -62,6 +258,8 @@ class CdifBaseModel(RdfBaseModel):
     cdif_any_of_required: ClassVar[tuple[tuple[str, ...], ...]] = ()
     cdif_forbid_extra: ClassVar[bool] = False
 
+    rdf_uri_generator: RdfUriGenerator = Field(default_factory=_CdifUriGenerator, exclude=True)
+
     id: str | None = Field(default=None, alias="@id", description="JSON-LD / RDF subject URI identifier.")
     rdf_types_jsonld: str | list[str] | None = Field(
         default=None,
@@ -74,6 +272,44 @@ class CdifBaseModel(RdfBaseModel):
         description="JSON-LD @context declaration.",
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _resolve_typed_union_fields(cls, data: Any) -> Any:
+        """Disambiguate union fields of ``CdifBaseModel`` subclasses using JSON-LD ``@type``."""
+        if not isinstance(data, dict):
+            return data
+
+        union_map = _field_union_candidates(cls)
+        if not union_map:
+            return data
+
+        updated: dict[str, Any] | None = None
+        for key, candidates in union_map.items():
+            if key not in data:
+                continue
+            val = data[key]
+            if isinstance(val, dict):
+                chosen = _select_model_for_dict(val, candidates)
+                if chosen is not None:
+                    if updated is None:
+                        updated = dict(data)
+                    updated[key] = chosen.model_validate(val)
+            elif isinstance(val, list):
+                new_list: list[Any] | None = None
+                for idx, elem in enumerate(val):
+                    if isinstance(elem, dict):
+                        chosen = _select_model_for_dict(elem, candidates)
+                        if chosen is not None:
+                            if new_list is None:
+                                new_list = list(val)
+                            new_list[idx] = chosen.model_validate(elem)
+                if new_list is not None:
+                    if updated is None:
+                        updated = dict(data)
+                    updated[key] = new_list
+
+        return updated if updated is not None else data
+
     @model_validator(mode="after")
     def _enforce_forbid_extra(self) -> Self:
         if type(self).cdif_forbid_extra and self.model_extra:
@@ -81,6 +317,24 @@ class CdifBaseModel(RdfBaseModel):
             msg = f"Extra inputs are not permitted for {type(self).__name__}: {extra_keys}"
             raise ValueError(msg)
         return self
+
+    @classmethod
+    def from_rdf_graph(
+        cls,
+        graph: Graph,
+        subject: URIRef | BNode | str,
+        *,
+        base_uri: str | None = None,
+    ) -> Self:
+        """Deserialize a model instance from an RDF graph, preserving blank-node subjects."""
+        if isinstance(subject, BNode):
+            sentinel = URIRef(f"urn:x-bnode:{subject}")
+            view = _BNodeGraphView(graph, subject, sentinel)
+            instance = super().from_rdf_graph(cast(Graph, view), sentinel, base_uri=base_uri)
+            if instance.id == str(sentinel):
+                instance.id = None
+            return instance
+        return super().from_rdf_graph(graph, subject, base_uri=base_uri)
 
     @classmethod
     def default_jsonld_context(cls) -> dict[str, str]:

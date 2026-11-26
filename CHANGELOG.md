@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- Fixed typed union deserialization in `CdifBaseModel` (`_resolve_typed_union_fields`) so JSON-LD nodes with `@type` (e.g., `schema:Organization` in `Person | Organization`, `schema:WebAPI` in `DataDownload | WebAPI`, `skos:Concept` in `DefinedTerm | Concept`, and `@id`-only `ObjectReference`s) instantiate the matching model class and emit the correct `rdf:type` in RDF (#1).
+- Preserved blank nodes during RDF serialization and deserialization (`_CdifUriGenerator` and `CdifBaseModel.from_rdf_graph`) so nodes without `@id` serialize deterministically as `BNode`s instead of random `urn:uuid:` IRIs and round-trip cleanly (#1).
+
 ## [0.0.1] - 2026-11-16
 
 - Added `dartfx.cdif.namespaces` with canonical CDIF `rdflib.Namespace` bindings from `CDIF-context-2026.jsonld`.
