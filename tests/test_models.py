@@ -466,3 +466,92 @@ def test_colon_text_stays_literal_in_turtle_serialization() -> None:
     assert (ds_uri, SCHEMA.conditionsOfAccess, URIRef("https://example.org/policy/open")) in g
     # Context-declared @type: @id predicates coerce valid IRI strings to URIRefs
     assert (ds_uri, SCHEMA.url, URIRef("https://example.org/ds/1/landing")) in g
+
+
+def test_declared_profiles_and_2_0_conformance() -> None:
+    """Regression tests for issue #4 and CDIF 2.0 profile URI support."""
+    # 1. Registry resolves 2.0, 1.1, and 1.0 URIs; model classes default to 2.0
+    assert CdifCoreDataset.cdif_profile_uri == "https://w3id.org/cdif/core/2.0"
+    for key in ("core", "discovery", "data_description", "provenance", "manifest", "codelist", "complete"):
+        assert get_profile(f"https://w3id.org/cdif/{key}/2.0").key == key
+        assert get_profile(f"https://w3id.org/cdif/{key}/1.1").key == key
+        assert get_profile(f"https://w3id.org/cdif/{key}/1.0").key == key
+
+    base_record = {
+        "@context": CdifCoreDataset.default_jsonld_context(),
+        "@id": "https://example.org/ds/issue4",
+        "@type": ["schema:Dataset"],
+        "schema:name": "Issue 4 Dataset",
+        "schema:identifier": "doi:10.1234/issue4",
+        "schema:dateModified": "2026-11-26",
+        "schema:license": ["https://creativecommons.org/licenses/by/4.0/"],
+        "schema:url": "https://example.org/ds/issue4/landing",
+        "prov:wasGeneratedBy": [{"@type": ["prov:Activity"], "schema:name": "Core activity"}],
+    }
+
+    # 2. Record declaring core/1.1 + discovery/1.1 with core prov:wasGeneratedBy stays Discovery
+    rec_disc = {
+        **base_record,
+        "schema:subjectOf": {
+            "@id": "https://example.org/rec/disc",
+            "@type": ["schema:Dataset"],
+            "schema:additionalType": [{"@id": "dcat:CatalogRecord"}],
+            "dcterms:conformsTo": [
+                {"@id": "https://w3id.org/cdif/core/1.1"},
+                {"@id": "https://w3id.org/cdif/discovery/1.1"},
+            ],
+        },
+    }
+    m_disc = load_cdif(rec_disc)
+    assert type(m_disc) is CdifDiscoveryDataset
+    assert [p.key for p in detect_profiles(rec_disc)] == ["core", "discovery"]
+    assert m_disc.validate_conformance() == []
+
+    # 3. Record declaring core/2.0 + discovery/2.0 + provenance/2.0 (loaded as CdifCompleteDataset)
+    #    must NOT require schema:variableMeasured (which belongs to data_description)
+    rec_disc_prov = {
+        **base_record,
+        "schema:subjectOf": {
+            "@id": "https://example.org/rec/dp",
+            "@type": ["schema:Dataset"],
+            "schema:additionalType": [{"@id": "dcat:CatalogRecord"}],
+            "dcterms:conformsTo": [
+                {"@id": "https://w3id.org/cdif/core/2.0"},
+                {"@id": "https://w3id.org/cdif/discovery/2.0"},
+                {"@id": "https://w3id.org/cdif/provenance/2.0"},
+            ],
+        },
+    }
+    m_dp = load_cdif(rec_disc_prov)
+    assert type(m_dp) is CdifCompleteDataset
+    assert [p.key for p in detect_profiles(rec_disc_prov)] == ["core", "discovery", "provenance"]
+    assert m_dp.validate_conformance() == []
+
+    # 4. Record declaring data_description/2.0 without schema:variableMeasured DOES report it missing
+    rec_dd = {
+        **base_record,
+        "schema:subjectOf": {
+            "@id": "https://example.org/rec/dd",
+            "@type": ["schema:Dataset"],
+            "schema:additionalType": [{"@id": "dcat:CatalogRecord"}],
+            "dcterms:conformsTo": [
+                {"@id": "https://w3id.org/cdif/core/2.0"},
+                {"@id": "https://w3id.org/cdif/data_description/2.0"},
+            ],
+        },
+    }
+    m_dd = load_cdif(rec_dd)
+    assert "Missing required field: schema:variableMeasured" in m_dd.validate_conformance()
+
+    # 5. Fallback heuristics (no conformsTo): bare prov:wasGeneratedBy is core; dual-typed + instrument is provenance
+    assert [p.key for p in detect_profiles(base_record)] == ["core"]
+    with_prov = {
+        **base_record,
+        "prov:wasGeneratedBy": [
+            {
+                "@type": ["prov:Activity", "schema:Action"],
+                "schema:instrument": {"@type": "schema:Product", "schema:name": "Spectrometer"},
+            }
+        ],
+    }
+    assert [p.key for p in detect_profiles(with_prov)] == ["provenance"]

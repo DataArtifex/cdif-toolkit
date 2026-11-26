@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Added CDIF `2.0` profile URI support (`https://w3id.org/cdif/*/2.0`) across `PROFILE_SPECS`, `ProfileRegistry`, and generated profile `cdif_profile_uri` attributes while retaining `1.1` and `1.0` as aliases (#4).
+- Fixed `ProfileRegistry.detect()` to honor explicit `schema:subjectOf.dcterms:conformsTo` declarations without appending heuristic guesses, and aligned fallback heuristics with `detect_conformance.py` (#4).
+- Updated `CdifBaseModel.validate_conformance()` to validate against the requirements of the profiles declared in `dcterms:conformsTo` rather than the Python container class (avoiding false `Missing required field: schema:variableMeasured` on `CdifCompleteDataset` holding `discovery` + `provenance`) (#4).
 - Fixed RDF serialization of plain `str` values in `CdifBaseModel._value_to_node` so text containing colons (e.g., `"access: license"`, `"pod:accessLevel: public"`) stays an RDF `Literal` rather than being coerced into an invalid `URIRef`, while preserving `URIRef`, `ObjectReference`, `{"@id": ...}`, and `@context` terms explicitly typed `"@type": "@id"` as IRIs (#3).
 - Fixed RDF serialization of undeclared JSON-LD properties (`model_extra`), additional `@type` values, and JSON-LD dict structures (`{"@id": ...}`, `{"@value": ...}`, `{"@list": [...]}`, `{"@set": [...]}`, nested nodes) in `CdifBaseModel` with `@context` propagation and a `UserWarning` for unresolvable extra keys (#2).
 - Fixed typed union deserialization in `CdifBaseModel` (`_resolve_typed_union_fields`) so JSON-LD nodes with `@type` (e.g., `schema:Organization` in `Person | Organization`, `schema:WebAPI` in `DataDownload | WebAPI`, `skos:Concept` in `DefinedTerm | Concept`, and `@id`-only `ObjectReference`s) instantiate the matching model class and emit the correct `rdf:type` in RDF (#1).

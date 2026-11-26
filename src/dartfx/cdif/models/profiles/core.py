@@ -36,7 +36,7 @@ class CdifCoreDataset(CdifBaseModel):
     """
 
     rdf_type: ClassVar[Any] = [SCHEMA.Dataset]
-    cdif_profile_uri: ClassVar[str | None] = "https://w3id.org/cdif/core/1.1"
+    cdif_profile_uri: ClassVar[str | None] = "https://w3id.org/cdif/core/2.0"
     cdif_required_fields: ClassVar[tuple[str, ...]] = (
         "@id",
         "@type",

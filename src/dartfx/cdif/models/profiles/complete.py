@@ -49,7 +49,7 @@ class CdifCompleteDataset(CdifDataDescriptionDataset, CdifProvenanceMixin, CdifM
     """CDIF Complete composite profile combining Core, Discovery, Data Description, Provenance, and Manifest."""
 
     rdf_type: ClassVar[Any] = [SCHEMA.Dataset]
-    cdif_profile_uri: ClassVar[str | None] = "https://w3id.org/cdif/complete/1.1"
+    cdif_profile_uri: ClassVar[str | None] = "https://w3id.org/cdif/complete/2.0"
     cdif_required_fields: ClassVar[tuple[str, ...]] = (
         "@id",
         "@type",

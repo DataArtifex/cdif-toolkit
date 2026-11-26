@@ -30,6 +30,7 @@ PROFILE_SPECS: tuple[ProfileSpec, ...] = (
         root_class_name="CdifCoreDataset",
         mixin_class_name=None,
         profile_uris=(
+            "https://w3id.org/cdif/core/2.0",
             "https://w3id.org/cdif/core/1.1",
             "https://w3id.org/cdif/core/1.0",
         ),
@@ -45,6 +46,7 @@ PROFILE_SPECS: tuple[ProfileSpec, ...] = (
         root_class_name="CdifDiscoveryDataset",
         mixin_class_name="CdifDiscoveryMixin",
         profile_uris=(
+            "https://w3id.org/cdif/discovery/2.0",
             "https://w3id.org/cdif/discovery/1.1",
             "https://w3id.org/cdif/discovery/1.0",
         ),
@@ -62,6 +64,7 @@ PROFILE_SPECS: tuple[ProfileSpec, ...] = (
         root_class_name="CdifDataDescriptionDataset",
         mixin_class_name="CdifDataDescriptionMixin",
         profile_uris=(
+            "https://w3id.org/cdif/data_description/2.0",
             "https://w3id.org/cdif/data_description/1.1",
             "https://w3id.org/cdif/data_description/1.0",
         ),
@@ -79,6 +82,7 @@ PROFILE_SPECS: tuple[ProfileSpec, ...] = (
         root_class_name=None,
         mixin_class_name=None,
         profile_uris=(
+            "https://w3id.org/cdif/data_structure/2.0",
             "https://w3id.org/cdif/data_structure/1.1",
             "https://w3id.org/cdif/data_structure/1.0",
         ),
@@ -94,6 +98,7 @@ PROFILE_SPECS: tuple[ProfileSpec, ...] = (
         root_class_name="CdifProvenanceDataset",
         mixin_class_name="CdifProvenanceMixin",
         profile_uris=(
+            "https://w3id.org/cdif/provenance/2.0",
             "https://w3id.org/cdif/provenance/1.1",
             "https://w3id.org/cdif/provenance/1.0",
         ),
@@ -111,6 +116,7 @@ PROFILE_SPECS: tuple[ProfileSpec, ...] = (
         root_class_name="CdifManifestDataset",
         mixin_class_name="CdifManifestMixin",
         profile_uris=(
+            "https://w3id.org/cdif/manifest/2.0",
             "https://w3id.org/cdif/manifest/1.1",
             "https://w3id.org/cdif/manifest/1.0",
         ),
@@ -126,6 +132,7 @@ PROFILE_SPECS: tuple[ProfileSpec, ...] = (
         root_class_name="CdifCodelist",
         mixin_class_name=None,
         profile_uris=(
+            "https://w3id.org/cdif/codelist/2.0",
             "https://w3id.org/cdif/codelist/1.1",
             "https://w3id.org/cdif/codelist/1.0",
         ),
@@ -141,6 +148,7 @@ PROFILE_SPECS: tuple[ProfileSpec, ...] = (
         root_class_name="CdifCompleteDataset",
         mixin_class_name=None,
         profile_uris=(
+            "https://w3id.org/cdif/complete/2.0",
             "https://w3id.org/cdif/complete/1.1",
             "https://w3id.org/cdif/complete/1.0",
             "https://w3id.org/cdif/bbr/metadata/profiles/cdifCompositeProfile/cdifComplete",

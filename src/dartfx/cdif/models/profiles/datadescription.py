@@ -78,7 +78,7 @@ class CdifDataDescriptionDataset(CdifDiscoveryDataset, CdifDataDescriptionMixin)
     """CDIF Data Description profile extending Discovery with variableMeasured, physical mapping, and stats."""
 
     rdf_type: ClassVar[Any] = [SCHEMA.Dataset]
-    cdif_profile_uri: ClassVar[str | None] = "https://w3id.org/cdif/data_description/1.1"
+    cdif_profile_uri: ClassVar[str | None] = "https://w3id.org/cdif/data_description/2.0"
     cdif_required_fields: ClassVar[tuple[str, ...]] = ("schema:variableMeasured",)
     cdif_any_of_required: ClassVar[tuple[tuple[str, ...], ...]] = (
         (

@@ -25,7 +25,7 @@ class CdifCodelist(CdifBaseModel):
     """
 
     rdf_type: ClassVar[Any] = [SKOS.ConceptScheme]
-    cdif_profile_uri: ClassVar[str | None] = "https://w3id.org/cdif/codelist/1.1"
+    cdif_profile_uri: ClassVar[str | None] = "https://w3id.org/cdif/codelist/2.0"
     cdif_required_fields: ClassVar[tuple[str, ...]] = (
         "@id",
         "skos:prefLabel",

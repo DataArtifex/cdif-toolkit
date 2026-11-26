@@ -20,7 +20,7 @@ from dartfx.cdif.models.profiles import (
     CdifManifestDataset,
     CdifProvenanceDataset,
 )
-from dartfx.cdif.namespaces import CDIF, DQV, PROV, SCHEMA
+from dartfx.cdif.namespaces import CDI, CDIF, DQV, PROV, SCHEMA
 
 _ROOT_MODEL_BY_KEY: dict[str, type[CdifBaseModel] | None] = {
     "core": CdifCoreDataset,
@@ -96,6 +96,29 @@ class ProfileRegistry:
         msg = f"Unknown CDIF profile: {key_or_uri!r}"
         raise KeyError(msg)
 
+    def declared_profiles(self, data: dict[str, Any] | CdifBaseModel) -> list[ProfileInfo]:
+        """Return known CDIF profiles explicitly declared via ``schema:subjectOf.dcterms:conformsTo``."""
+        if isinstance(data, CdifBaseModel):
+            raw = data.to_jsonld_dict(exclude_none=True)
+        else:
+            raw = data
+
+        if "@graph" in raw and isinstance(raw["@graph"], list) and raw["@graph"]:
+            nodes = [n for n in raw["@graph"] if isinstance(n, dict)]
+            main = _pick_main_jsonld_node(nodes)
+            if main is not None:
+                raw = main
+
+        declared_keys: list[str] = []
+        for uri in _extract_conforms_to_uris(raw):
+            try:
+                info = self.get(uri)
+            except KeyError:
+                continue
+            if info.key in self._by_key and info.key not in declared_keys:
+                declared_keys.append(info.key)
+        return [self._by_key[k] for k in declared_keys]
+
     def detect(self, data: dict[str, Any] | CdifBaseModel) -> list[ProfileInfo]:
         """Detect CDIF profiles declared or implied by a JSON-LD dict or model instance."""
         if isinstance(data, CdifBaseModel):
@@ -109,19 +132,16 @@ class ProfileRegistry:
             if main is not None:
                 raw = main
 
+        # 1. Honor explicit declarations on schema:subjectOf.dcterms:conformsTo when present
+        declared = self.declared_profiles(raw)
+        if declared:
+            return declared
+
         detected_keys: list[str] = []
 
         def _add_key(k: str) -> None:
             if k in self._by_key and k not in detected_keys:
                 detected_keys.append(k)
-
-        # 1. Explicit declarations on schema:subjectOf.dcterms:conformsTo
-        for uri in _extract_conforms_to_uris(raw):
-            try:
-                info = self.get(uri)
-                _add_key(info.key)
-            except KeyError:
-                continue
 
         # 2. Structural / property-use heuristics when explicit declarations are absent
         raw_types = raw.get("@type")
@@ -131,7 +151,9 @@ class ProfileRegistry:
             _add_key("codelist")
             return [self._by_key[k] for k in detected_keys]
 
-        if any(k in raw for k in ("cdif:hasPrimaryKey", "cdif:statistics", "hasPrimaryKey", "statistics")):
+        if any(k in raw for k in ("cdif:hasPrimaryKey", "cdif:statistics", "hasPrimaryKey", "statistics")) or (
+            _has_instance_variable(raw)
+        ):
             _add_key("data_description")
         if any(
             k in raw
@@ -149,9 +171,9 @@ class ProfileRegistry:
             )
         ):
             _add_key("discovery")
-        if "prov:wasGeneratedBy" in raw or "wasGeneratedBy" in raw:
+        if _has_cdif_provenance_activity(raw):
             _add_key("provenance")
-        if "schema:hasPart" in raw or "hasPart" in raw:
+        if _has_manifest_part(raw):
             _add_key("manifest")
 
         if not detected_keys:
@@ -262,13 +284,17 @@ class ProfileRegistry:
         if not detected:
             if any(graph.subjects(RDF.type, SKOS.ConceptScheme)) or any(graph.subject_objects(SKOS.hasTopConcept)):
                 detected.append(self._by_key["codelist"])
-            if any(graph.subject_objects(CDIF.hasPrimaryKey)) or any(graph.subject_objects(CDIF.statistics)):
+            if (
+                any(graph.subject_objects(CDIF.hasPrimaryKey))
+                or any(graph.subject_objects(CDIF.statistics))
+                or any(graph.subjects(RDF.type, CDI.InstanceVariable))
+            ):
                 detected.append(self._by_key["data_description"])
             if any(graph.subject_objects(SCHEMA.variableMeasured)) or any(
                 graph.subject_objects(DQV.hasQualityMeasurement)
             ):
                 detected.append(self._by_key["discovery"])
-            if any(graph.subject_objects(PROV.wasGeneratedBy)):
+            if _graph_has_cdif_provenance(graph):
                 detected.append(self._by_key["provenance"])
             if any(graph.subject_objects(SCHEMA.hasPart)):
                 detected.append(self._by_key["manifest"])
@@ -276,6 +302,58 @@ class ProfileRegistry:
         if not detected:
             detected.append(self._by_key["core"])
         return self.select_model(detected)
+
+
+def _node_type_tokens(node: dict[str, Any]) -> set[str]:
+    raw_t = node.get("@type")
+    items = raw_t if isinstance(raw_t, list) else ([raw_t] if raw_t is not None else [])
+    return {str(t) for t in items if isinstance(t, str)}
+
+
+def _has_instance_variable(raw: dict[str, Any]) -> bool:
+    vm = raw.get("schema:variableMeasured") or raw.get("variableMeasured")
+    items = vm if isinstance(vm, list) else ([vm] if isinstance(vm, dict) else [])
+    iv_tokens = {"cdi:InstanceVariable", "InstanceVariable", str(CDI.InstanceVariable)}
+    return any(isinstance(it, dict) and bool(_node_type_tokens(it) & iv_tokens) for it in items)
+
+
+def _has_cdif_provenance_activity(raw: dict[str, Any]) -> bool:
+    act = raw.get("prov:wasGeneratedBy") or raw.get("wasGeneratedBy")
+    items = act if isinstance(act, list) else ([act] if isinstance(act, dict) else [])
+    prov_tokens = {"prov:Activity", "Activity", str(PROV.Activity)}
+    action_tokens = {"schema:Action", "Action", "http://schema.org/Action", "https://schema.org/Action"}
+    prov_props = ("schema:instrument", "instrument", "schema:object", "object", "schema:actionProcess", "actionProcess")
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        types = _node_type_tokens(it)
+        if (types & prov_tokens) and (types & action_tokens) and any(p in it for p in prov_props):
+            return True
+    return False
+
+
+def _has_manifest_part(raw: dict[str, Any]) -> bool:
+    if "schema:hasPart" in raw or "hasPart" in raw:
+        return True
+    dist = raw.get("schema:distribution") or raw.get("distribution")
+    items = dist if isinstance(dist, list) else ([dist] if isinstance(dist, dict) else [])
+    return any(isinstance(it, dict) and ("schema:hasPart" in it or "hasPart" in it) for it in items)
+
+
+def _graph_has_cdif_provenance(graph: Graph) -> bool:
+    for _, _, obj in graph.triples((None, PROV.wasGeneratedBy, None)):
+        types = set(graph.objects(obj, RDF.type))
+        if (
+            PROV.Activity in types
+            and (SCHEMA.Action in types or URIRef("https://schema.org/Action") in types)
+            and (
+                any(graph.objects(obj, SCHEMA.instrument))
+                or any(graph.objects(obj, SCHEMA.object))
+                or any(graph.objects(obj, SCHEMA.actionProcess))
+            )
+        ):
+            return True
+    return False
 
 
 def _extract_conforms_to_uris(node: dict[str, Any]) -> list[str]:

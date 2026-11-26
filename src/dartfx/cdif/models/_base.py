@@ -735,6 +735,14 @@ class CdifBaseModel(RdfBaseModel):
     def validate_conformance(self, strict: bool = False) -> list[str]:
         """Validate profile-level required and conditional (``anyOf``) constraints.
 
+        When the instance declares known CDIF profiles in
+        ``schema:subjectOf.dcterms:conformsTo``, validates against the combined
+        requirements of those declared profiles rather than the Python container
+        class (e.g. ``CdifCompleteDataset`` holding ``discovery`` + ``provenance``
+        without ``data_description``). Falls back to the class's own
+        ``cdif_required_fields`` / ``cdif_any_of_required`` when no known CDIF
+        profiles are declared.
+
         Parameters
         ----------
         strict:
@@ -745,12 +753,28 @@ class CdifBaseModel(RdfBaseModel):
         list[str]
             Human-readable list of missing required or conditional field messages.
         """
+        from dartfx.cdif.registry import DEFAULT_REGISTRY
+
+        declared = DEFAULT_REGISTRY.declared_profiles(self)
+        declared_models = [p.model_class for p in declared if p.model_class is not None]
+
+        if declared_models:
+            required_fields: tuple[str, ...] = tuple(
+                dict.fromkeys(req for m in declared_models for req in m.cdif_required_fields)
+            )
+            any_of_required: tuple[tuple[str, ...], ...] = tuple(
+                dict.fromkeys(grp for m in declared_models for grp in m.cdif_any_of_required)
+            )
+        else:
+            required_fields = self.cdif_required_fields
+            any_of_required = self.cdif_any_of_required
+
         violations: list[str] = []
-        for req in self.cdif_required_fields:
+        for req in required_fields:
             if not self._has_field_value(req):
                 violations.append(f"Missing required field: {req}")
 
-        for group in self.cdif_any_of_required:
+        for group in any_of_required:
             if group and not any(self._has_field_value(opt) for opt in group):
                 joined = " or ".join(group)
                 violations.append(f"At least one of [{joined}] is required")
