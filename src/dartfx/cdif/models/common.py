@@ -352,7 +352,7 @@ class CdifCodelistConcept(CdifBaseModel):
 class CdifInstanceVariable(CdifBaseModel):
     """CDIF Instance Variable"""
 
-    rdf_type: ClassVar[Any] = [CDI.InstanceVariable]
+    rdf_type: ClassVar[Any] = [CDI.InstanceVariable, SCHEMA.PropertyValue]
     cdif_required_fields: ClassVar[tuple[str, ...]] = (
         "@type",
         "schema:name",
@@ -3751,6 +3751,11 @@ class Place(CdifBaseModel):
             "schemes might be specified in a s..."
         ),
     )
+    description: Annotated[str | list[str] | None, RdfProperty(SCHEMA.description)] = Field(
+        default=None,
+        alias="schema:description",
+        description="A description of the place or its role (e.g. portal-level value).",
+    )
 
 
 class ProductModel(CdifBaseModel):
@@ -3818,17 +3823,74 @@ class ProperInterval(CdifBaseModel):
 
 
 class PropertyValue(CdifBaseModel):
-    rdf_type: ClassVar[Any] = [SCHEMA.PropertyValue]
+    """
+    Schema.org PropertyValue-based variableMeasured. Defines properties for a measured variable in a dataset, typed as
+    schema:PropertyValue.
+    """
 
+    rdf_type: ClassVar[Any] = [SCHEMA.PropertyValue]
+    cdif_required_fields: ClassVar[tuple[str, ...]] = (
+        "@type",
+        "schema:name",
+    )
+
+    name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(
+        default=None,
+        alias="schema:name",
+        description="string label associated with the variable in the dataset serialization",
+    )
+    description: Annotated[str | list[str] | None, RdfProperty(SCHEMA.description)] = Field(
+        default=None,
+        alias="schema:description",
+    )
+    alternate_name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.alternateName)] = Field(
+        default=None,
+        alias="schema:alternateName",
+    )
+    measurement_technique: Annotated[
+        DefinedTerm | ObjectReference | URIRef | str | list[DefinedTerm | ObjectReference | URIRef | str] | None,
+        RdfProperty(SCHEMA.measurementTechnique),
+    ] = Field(
+        default=None,
+        alias="schema:measurementTechnique",
+        description="Text description or URI specifying how values for the variable were obtained.",
+    )
     property_id: Annotated[
-        ObjectReference | URIRef | str | list[ObjectReference | URIRef | str] | None,
+        DefinedTerm | ObjectReference | URIRef | str | list[DefinedTerm | ObjectReference | URIRef | str] | None,
         RdfProperty(SCHEMA.propertyID),
     ] = Field(
         default=None,
         alias="schema:propertyID",
+        description="identifier or name for the property concept",
+    )
+    unit_text: Annotated[str | list[str] | None, RdfProperty(SCHEMA.unitText)] = Field(
+        default=None,
+        alias="schema:unitText",
+        description="unit of measurement as text",
+    )
+    unit_code: Annotated[
+        DefinedTerm | ObjectReference | URIRef | str | list[DefinedTerm | ObjectReference | URIRef | str] | None,
+        RdfProperty(SCHEMA.unitCode),
+    ] = Field(
+        default=None,
+        alias="schema:unitCode",
+        description="URI or code identifying the unit of measure",
+    )
+    min_value: Annotated[int | float | list[int | float] | None, RdfProperty(SCHEMA.minValue)] = Field(
+        default=None,
+        alias="schema:minValue",
+        description="minimum numeric value in the dataset",
+    )
+    max_value: Annotated[int | float | list[int | float] | None, RdfProperty(SCHEMA.maxValue)] = Field(
+        default=None,
+        alias="schema:maxValue",
+        description="maximum numeric value in the dataset",
+    )
+    url: Annotated[Reference | URIRef | str | list[Reference | URIRef | str] | None, RdfProperty(SCHEMA.url)] = Field(
+        default=None,
+        alias="schema:url",
     )
     value: Annotated[str | list[str] | None, RdfProperty(SCHEMA.value)] = Field(default=None, alias="schema:value")
-    url: Annotated[str | list[str] | None, RdfProperty(SCHEMA.url)] = Field(default=None, alias="schema:url")
 
 
 class PropertyValueSpecification(CdifBaseModel):
@@ -4269,78 +4331,6 @@ class UnitType(CdifBaseModel):
     )
 
 
-class VariableMeasured(CdifBaseModel):
-    """
-    Schema.org PropertyValue-based variableMeasured. Defines properties for a measured variable in a dataset, typed as
-    schema:PropertyValue.
-    """
-
-    cdif_required_fields: ClassVar[tuple[str, ...]] = (
-        "@type",
-        "schema:name",
-    )
-
-    name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.name)] = Field(
-        default=None,
-        alias="schema:name",
-        description="string label associated with the variable in the dataset serialization",
-    )
-    description: Annotated[str | list[str] | None, RdfProperty(SCHEMA.description)] = Field(
-        default=None,
-        alias="schema:description",
-    )
-    alternate_name: Annotated[str | list[str] | None, RdfProperty(SCHEMA.alternateName)] = Field(
-        default=None,
-        alias="schema:alternateName",
-    )
-    measurement_technique: Annotated[
-        DefinedTerm | ObjectReference | URIRef | str | list[DefinedTerm | ObjectReference | URIRef | str] | None,
-        RdfProperty(SCHEMA.measurementTechnique),
-    ] = Field(
-        default=None,
-        alias="schema:measurementTechnique",
-        description="Text description or URI specifying how values for the variable were obtained.",
-    )
-    property_id: Annotated[
-        DefinedTerm | ObjectReference | URIRef | str | list[DefinedTerm | ObjectReference | URIRef | str] | None,
-        RdfProperty(SCHEMA.propertyID),
-    ] = Field(
-        default=None,
-        alias="schema:propertyID",
-        description="identifier or name for the property concept",
-    )
-    unit_text: Annotated[str | list[str] | None, RdfProperty(SCHEMA.unitText)] = Field(
-        default=None,
-        alias="schema:unitText",
-        description="unit of measurement as text",
-    )
-    unit_code: Annotated[
-        DefinedTerm | ObjectReference | URIRef | str | list[DefinedTerm | ObjectReference | URIRef | str] | None,
-        RdfProperty(SCHEMA.unitCode),
-    ] = Field(
-        default=None,
-        alias="schema:unitCode",
-        description="URI or code identifying the unit of measure",
-    )
-    min_value: Annotated[int | float | list[int | float] | None, RdfProperty(SCHEMA.minValue)] = Field(
-        default=None,
-        alias="schema:minValue",
-        description="minimum numeric value in the dataset",
-    )
-    max_value: Annotated[int | float | list[int | float] | None, RdfProperty(SCHEMA.maxValue)] = Field(
-        default=None,
-        alias="schema:maxValue",
-        description="maximum numeric value in the dataset",
-    )
-    url: Annotated[
-        CreativeWorkRef | URIRef | str | list[CreativeWorkRef | URIRef | str] | None,
-        RdfProperty(SCHEMA.url),
-    ] = Field(
-        default=None,
-        alias="schema:url",
-    )
-
-
 class WebAPI(CdifBaseModel):
     """
     use schema.org Action to document url or url template and parameters to request data through a web accessible
@@ -4551,7 +4541,6 @@ SoftwareApplication.model_rebuild()
 Thing.model_rebuild()
 TimePosition.model_rebuild()
 UnitType.model_rebuild()
-VariableMeasured.model_rebuild()
 WebAPI.model_rebuild()
 WideDataStructure.model_rebuild()
 WktLiteralValue.model_rebuild()
@@ -4638,7 +4627,6 @@ __all__ = [
     "UnitType",
     "ValueAndConceptDescription",
     "VariableDescriptorComponent",
-    "VariableMeasured",
     "VariableValueComponent",
     "WebAPI",
     "WideDataStructure",

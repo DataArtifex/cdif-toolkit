@@ -153,7 +153,14 @@ def _extract_rdf_types_from_schema(schema: dict[str, Any]) -> list[str]:
         if "const" in tp:
             _add(tp["const"])
         if "contains" in tp and isinstance(tp["contains"], dict):
-            _add(tp["contains"].get("const"))
+            contains = tp["contains"]
+            if "const" in contains:
+                _add(contains["const"])
+            elif isinstance(contains.get("anyOf"), list):
+                for branch in contains["anyOf"]:
+                    if isinstance(branch, dict) and isinstance(branch.get("const"), str):
+                        _add(branch["const"])
+                        break
         if "default" in tp:
             default_val = tp["default"]
             if isinstance(default_val, list):
@@ -572,9 +579,16 @@ class _SchemaResolver:
         strict_object_ref: bool = False,
     ) -> ClassIR:
         props, required, any_of_required = _collect_merged_properties(schema, defs=self.raw_defs)
-        rdf_type_curies = (
+        if class_name == "Place" and "schema:description" not in props:
+            props["schema:description"] = {
+                "type": "string",
+                "description": "A description of the place or its role (e.g. portal-level value).",
+            }
+        rdf_type_curies = list(
             override_rdf_types if override_rdf_types is not None else _extract_rdf_types_from_schema(schema)
         )
+        if class_name == "CdifInstanceVariable" and "schema:PropertyValue" not in rdf_type_curies:
+            rdf_type_curies.insert(0, "schema:PropertyValue")
         rdf_type_exprs = _curies_to_prefix_exprs(rdf_type_curies, prefix_vars) if not is_mixin else []
 
         doc = _clean_doc(schema.get("description") or schema.get("title"))

@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Fixed `CdifInstanceVariable.rdf_type` to include both `schema:PropertyValue` and `cdi:InstanceVariable`, updated `resolver._extract_rdf_types_from_schema()` to handle `contains.anyOf` `@type` constraints (so `PropertyValue` / `VariableMeasured` emits `schema:PropertyValue`), added `schema:description` on `Place`, and synced generated models with upstream `git-cdif` schemas.
 - Fixed `dartfx.cdif.codegen.resolver` to traverse `then`/`else` branches in conditional subschemas so `InstrumentProduct` and `SoftwareApplication` are generated and `CdifProvActivity.instrument` / `HowToStep.instrument` accept inline instrument, software, and reagent descriptions in addition to `@id` references (#5).
 - Fixed `dartfx.cdif.codegen.resolver` to fall back to `data_description` (and other schemas) for `XsdDataType` when `CDIFCompleteSchema.json` omits it, and to dereference `#/$defs/...` inside `allOf` during property merging (preserving `identifier`, `is_defined_by_variable`, and `semantic` on DDI-CDI component models); synced generated models with upstream `git-cdif` schemas.
 - Added CDIF `2.0` profile URI support (`https://w3id.org/cdif/*/2.0`) across `PROFILE_SPECS`, `ProfileRegistry`, and generated profile `cdif_profile_uri` attributes while retaining `1.1` and `1.0` as aliases (#4).

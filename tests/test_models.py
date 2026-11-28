@@ -616,3 +616,44 @@ def test_inline_instrument_and_software_in_provenance_activity() -> None:
     assert (None, RDF.type, SCHEMA.SoftwareApplication) in g
     assert (None, SCHEMA.instrument, URIRef("https://example.org/inst/1")) in g
     assert (None, RDF.type, SCHEMA.ChemicalSubstance) in g
+
+
+def test_variable_types_and_place_description() -> None:
+    """Verify VariableMeasured/PropertyValue and CdifInstanceVariable @type and Place.description."""
+    from dartfx.cdif.models.common import Place, PropertyValue
+
+    pv = PropertyValue(name="temp")
+    pv_dict = pv.to_jsonld_dict()
+    assert pv_dict["@type"] == ["schema:PropertyValue"]
+
+    iv = CdifInstanceVariable(name="temp", physical_data_type=[XsdDataType.FLOAT])
+    iv_dict = iv.to_jsonld_dict()
+    assert set(iv_dict["@type"]) == {"schema:PropertyValue", "cdi:InstanceVariable"}
+
+    place = Place(name="New York City, New York, USA", description="portal-level value")
+    place_dict = place.to_jsonld_dict()
+    assert place_dict["schema:description"] == "portal-level value"
+
+    disc = CdifDiscoveryDataset(
+        id="https://example.org/ds/vars",
+        name="Vars Dataset",
+        identifier="urn:example:vars",
+        date_modified="2026-11-28T00:00:00Z",
+        license=["CC0-1.0"],
+        url="https://example.org/ds/vars",
+        spatial_coverage=[place],
+        variable_measured=[iv, pv],
+        subject_of=_sample_catalog_record("https://w3id.org/cdif/discovery/2.0"),
+        jsonld_context=CdifDiscoveryDataset.default_jsonld_context(),
+    )
+    ttl = disc.to_rdf("turtle")
+    restored = CdifDiscoveryDataset.from_rdf(ttl, format="turtle")
+    assert restored.spatial_coverage is not None
+    restored_place = (
+        restored.spatial_coverage[0] if isinstance(restored.spatial_coverage, list) else restored.spatial_coverage
+    )
+    assert restored_place.description == "portal-level value"
+    assert isinstance(restored.variable_measured, list)
+    assert len(restored.variable_measured) == 2
+    types_seen = {type(v) for v in restored.variable_measured}
+    assert types_seen == {CdifInstanceVariable, PropertyValue}

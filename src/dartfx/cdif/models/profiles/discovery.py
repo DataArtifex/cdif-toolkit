@@ -17,8 +17,8 @@ from dartfx.cdif.models.common import (
     ObjectReference,
     Place,
     ProperInterval,
+    PropertyValue,
     QualityMeasurement,
-    VariableMeasured,
 )
 from dartfx.cdif.models.profiles.core import CdifCoreDataset
 from dartfx.cdif.namespaces import DQV, SCHEMA
@@ -50,7 +50,7 @@ class CdifDiscoveryMixin(CdifBaseModel):
         ),
     )
     variable_measured: Annotated[
-        CdifInstanceVariable | VariableMeasured | list[CdifInstanceVariable | VariableMeasured] | None,
+        CdifInstanceVariable | PropertyValue | list[CdifInstanceVariable | PropertyValue] | None,
         RdfProperty(SCHEMA.variableMeasured),
     ] = Field(
         default=None,
