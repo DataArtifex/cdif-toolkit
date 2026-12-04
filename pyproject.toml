@@ -45,6 +45,7 @@ path = "src/dartfx/cdif/__about__.py"
 [dependency-groups]
 dev = [
   "coverage[toml]>=7.0.0",
+  "dartfx-ddi @ git+https://github.com/DataArtifex/ddi-toolkit.git",
   "pre-commit>=4.0.0",
   "pyrefly>=1.0.0",
   "pytest>=9",
