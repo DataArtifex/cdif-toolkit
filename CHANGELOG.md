@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Extracted DDI-Codebook → CDIF crosswalk conversion (`DdiCodebookCdifConverter`) out of `dartfx-cdif` into `dartfx-crosswalk` so `dartfx-cdif` remains a pure CDIF specification toolkit with zero cross-spec dependencies.
 - Fixed `CdifInstanceVariable.rdf_type` to include both `schema:PropertyValue` and `cdi:InstanceVariable`, updated `resolver._extract_rdf_types_from_schema()` to handle `contains.anyOf` `@type` constraints (so `PropertyValue` / `VariableMeasured` emits `schema:PropertyValue`), added `schema:description` on `Place`, and synced generated models with upstream `git-cdif` schemas.
 - Fixed `dartfx.cdif.codegen.resolver` to traverse `then`/`else` branches in conditional subschemas so `InstrumentProduct` and `SoftwareApplication` are generated and `CdifProvActivity.instrument` / `HowToStep.instrument` accept inline instrument, software, and reagent descriptions in addition to `@id` references (#5).
 - Fixed `dartfx.cdif.codegen.resolver` to fall back to `data_description` (and other schemas) for `XsdDataType` when `CDIFCompleteSchema.json` omits it, and to dereference `#/$defs/...` inside `allOf` during property merging (preserving `identifier`, `is_defined_by_variable`, and `semantic` on DDI-CDI component models); synced generated models with upstream `git-cdif` schemas.
