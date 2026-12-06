@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.1.0] - 2026-12-06
 
 - Extracted DDI-Codebook → CDIF crosswalk conversion (`DdiCodebookCdifConverter`) out of `dartfx-cdif` into `dartfx-crosswalk` so `dartfx-cdif` remains a pure CDIF specification toolkit with zero cross-spec dependencies.
 - Fixed `CdifInstanceVariable.rdf_type` to include both `schema:PropertyValue` and `cdi:InstanceVariable`, updated `resolver._extract_rdf_types_from_schema()` to handle `contains.anyOf` `@type` constraints (so `PropertyValue` / `VariableMeasured` emits `schema:PropertyValue`), added `schema:description` on `Place`, and synced generated models with upstream `git-cdif` schemas.
