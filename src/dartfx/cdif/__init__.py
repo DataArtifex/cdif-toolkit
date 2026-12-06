@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dartfx.cdif.converters import DdiCodebookCdifConverter
 from dartfx.cdif.models import (
     CdifActivityType,
     CdifBaseModel,
@@ -66,7 +65,6 @@ __all__ = [
     "CdifManifestMixin",
     "CdifProvenanceDataset",
     "CdifProvenanceMixin",
-    "DdiCodebookCdifConverter",
     "ProfileInfo",
     "ProfileRegistry",
     "XsdDataType",
