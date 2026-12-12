@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from dartfx.cdif.codegen import generate_all
-from dartfx.cdif.registry import DEFAULT_REGISTRY, detect_profiles, load_cdif
+from dartfx.cdif.registry import DEFAULT_REGISTRY
 
 app = typer.Typer(
     name="cdif",
