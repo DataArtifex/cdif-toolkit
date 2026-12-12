@@ -136,3 +136,9 @@ Generated 11 files:
   .../src/dartfx/cdif/models/profiles/complete.py
   .../src/dartfx/cdif/models/profiles/__init__.py
 ```
+
+## Updated `cdif validate` Options
+
+`cdif validate` now emits a unified `dartfx.utils.validation.ValidationReport` and supports:
+- `--report-format, -r`: `markdown` (default) or `json`.
+- `--strict`: Treat warnings as errors.

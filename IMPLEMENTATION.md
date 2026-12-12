@@ -59,3 +59,6 @@ Sphinx documentation suite with Read the Docs theme and MyST-Parser:
 - `cli.md`: Reference for `cdif profiles`, `cdif validate`, and `cdif codegen`.
 - `api/`: Full Sphinx autodoc API references covering all public modules and classes.
 - Verified build with zero warnings: `sphinx-build -W -b html docs/source docs/build/html`.
+
+### 6. Unified Validation (`src/dartfx/cdif/validator.py`)
+`validate_cdif()` hydrates CDIF payloads via `load_cdif()`, checks JSON-LD structure (`@context`, `@type`), runs `validate_conformance()`, evaluates discovery/identifier/distribution/variable profile QA rules, and emits `dartfx.utils.validation.ValidationReport` (JSON / Markdown).

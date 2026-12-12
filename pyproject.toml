@@ -20,6 +20,8 @@ classifiers = [
 ]
 dependencies = [
   "dartfx-rdf @ git+https://github.com/DataArtifex/rdf-toolkit.git",
+  "dartfx-utils @ git+https://github.com/DataArtifex/dartfx-utils.git",
+  "jsonschema>=4.20.0",
   "pydantic>=2.0.0",
   "rdflib>=7.0.0",
   "typer>=0.12.0",

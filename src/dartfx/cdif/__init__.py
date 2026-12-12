@@ -38,6 +38,7 @@ from dartfx.cdif.serialization import (
     to_rdf_graph,
     typed_model,
 )
+from dartfx.cdif.validator import validate_cdif
 
 
 def hello(name: str = "World") -> str:
@@ -77,4 +78,5 @@ __all__ = [
     "to_jsonld",
     "to_rdf_graph",
     "typed_model",
+    "validate_cdif",
 ]

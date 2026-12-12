@@ -56,25 +56,26 @@ def validate_cmd(
         str | None,
         typer.Option("--format", "-f", help="Input RDF serialization format (e.g. json-ld, turtle)."),
     ] = None,
+    report_format: Annotated[
+        str,
+        typer.Option("--report-format", "-r", help="Output report format: markdown (default) or json."),
+    ] = "markdown",
+    strict: Annotated[
+        bool,
+        typer.Option("--strict", help="Treat warnings as errors."),
+    ] = False,
 ) -> None:
-    """Load a CDIF metadata file into its Pydantic model and run conformance checks."""
+    """Load a CDIF metadata file and run two-level schema + profile validation."""
+    from dartfx.cdif.validator import validate_cdif
+
     if not path.is_file():
         typer.echo(f"File not found: {path}", err=True)
         raise typer.Exit(code=1)
 
-    model = load_cdif(path, profile=profile, rdf_format=rdf_format)
-    detected = detect_profiles(model)
-    profile_keys = ", ".join(p.key for p in detected)
-    typer.echo(f"Model: {type(model).__name__} (detected profiles: {profile_keys})")
-
-    violations = model.validate_conformance(strict=False)
-    if violations:
-        typer.echo("Conformance issues found:", err=True)
-        for v in violations:
-            typer.echo(f"  - {v}", err=True)
+    report = validate_cdif(path, profile=profile, rdf_format=rdf_format, strict=strict)
+    typer.echo(report.to_json() if report_format == "json" else report.to_markdown())
+    if not report.summary.valid or (report.summary.profile_conforms is False):
         raise typer.Exit(code=1)
-
-    typer.echo("Conformance check passed.")
 
 
 if __name__ == "__main__":

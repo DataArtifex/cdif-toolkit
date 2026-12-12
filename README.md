@@ -136,3 +136,11 @@ hatch run docs:build
 ## Contributing
 
 Contributions are welcome! Please see [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines and information on how to get started.
+
+## Validation (`ValidationReport`)
+
+`validate_cdif(data, *, profile=None, rdf_format=None, strict=False, include_profile=True, max_issues=200)` returns a unified `dartfx.utils.validation.ValidationReport` combining Pydantic hydration (`load_cdif`), JSON-LD structural checks, `validate_conformance()`, and profile QA rules.
+
+```bash
+cdif validate dataset.jsonld --report-format markdown --strict
+```

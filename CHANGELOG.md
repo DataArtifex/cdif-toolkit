@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.0] - 2026-12-12
+
+### Added
+- Added `validate_cdif()` in `dartfx.cdif.validator` returning a unified `dartfx.utils.validation.ValidationReport` combining Pydantic hydration (`load_cdif`), JSON-LD structure checks, `validate_conformance()`, and profile QA rules.
+- Added `dartfx-utils` and `jsonschema` dependencies.
+
+### Changed
+- Updated `cdif validate` CLI to emit unified JSON/Markdown `ValidationReport` output (`--report-format`, `--strict`).
+
 ## [0.1.0] - 2026-12-06
 
 - Extracted DDI-Codebook → CDIF crosswalk conversion (`DdiCodebookCdifConverter`) out of `dartfx-cdif` into `dartfx-crosswalk` so `dartfx-cdif` remains a pure CDIF specification toolkit with zero cross-spec dependencies.
