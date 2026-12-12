@@ -230,7 +230,7 @@ def validate_cdif(
             model = data
         elif isinstance(data, Graph):
             engines_run.append("rdflib")
-            model = load_cdif(data, profile=profile)
+            model = load_cdif(data.serialize(format="json-ld"), profile=profile, rdf_format="json-ld")
         elif isinstance(data, dict):
             raw_dict = data
             issues.extend(_check_jsonld_structure(raw_dict))
@@ -246,10 +246,13 @@ def validate_cdif(
         elif isinstance(data, str):
             stripped = data.lstrip()
             if stripped.startswith("{"):
-                raw_dict = json.loads(data)
-                if isinstance(raw_dict, dict):
+                parsed = json.loads(data)
+                if isinstance(parsed, dict):
+                    raw_dict = parsed
                     issues.extend(_check_jsonld_structure(raw_dict))
-                model = load_cdif(raw_dict, profile=profile)
+                    model = load_cdif(raw_dict, profile=profile)
+                else:
+                    model = load_cdif(data, profile=profile, rdf_format=rdf_format)
             else:
                 model = load_cdif(data, profile=profile, rdf_format=rdf_format)
         else:

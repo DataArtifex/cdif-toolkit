@@ -40,13 +40,15 @@ def test_cli_validate_success_and_failure(tmp_path: Path) -> None:
 
     ok = runner.invoke(app, ["validate", str(valid_file)])
     assert ok.exit_code == 0
-    assert "Conformance check passed." in ok.stdout
+    assert "# Validation Report:" in ok.stdout
+    assert "**Schema Valid (Level 1):** `Yes`" in ok.stdout
+    assert "**Profile Conforms (Level 2):** `Yes`" in ok.stdout
 
     invalid_file = tmp_path / "invalid.jsonld"
     invalid_file.write_text('{"@id": "urn:ex:2", "@type": ["schema:Dataset"]}', encoding="utf-8")
     bad = runner.invoke(app, ["validate", str(invalid_file)])
     assert bad.exit_code == 1
-    assert "Conformance issues found" in bad.stderr
+    assert "cdif.conformance_required" in bad.stdout
 
 
 def test_cli_codegen(tmp_path: Path) -> None:
