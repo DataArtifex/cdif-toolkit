@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.1] - 2026-12-19
+
+### Added
+- Added `min_severity` filtering support to `validate_cdif()` in `dartfx.cdif.validator`.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
